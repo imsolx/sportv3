@@ -17,6 +17,15 @@ $cssUrl = 'assets/css/styles.css';
 if ($cssVersion !== false) {
     $cssUrl .= '?v=' . $cssVersion;
 }
+
+// JavaScript Cache Busting
+$jsPath = dirname(__DIR__, 3) . '/public/assets/js/auth.js';
+$jsVersion = is_file($jsPath) ? filemtime($jsPath) : false;
+$jsUrl = 'assets/js/auth.js';
+
+if ($jsVersion !== false) {
+    $jsUrl .= '?v=' . $jsVersion;
+}
 ?>
 
 <!DOCTYPE html>
@@ -28,7 +37,7 @@ if ($cssVersion !== false) {
 
     <title><?= e($data['title']) ?> — Sport V3</title>
 
-    <!-- โหลดฟอนต์หลักล่วงหน้า -->
+
     <link
         rel="preload"
         href="assets/fonts/prompt/prompt-thai-400.woff2"
@@ -39,6 +48,8 @@ if ($cssVersion !== false) {
     <!-- โหลด Tailwind CSS พร้อม Cache Busting -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
     <link rel="stylesheet" href="<?= e($cssUrl) ?>">
+    <!-- โหลด JavaScript -->
+    <script src="<?= e($jsUrl) ?>" defer></script>
 </head>
 
 <body class="min-h-screen bg-background font-sans text-foreground antialiased">
