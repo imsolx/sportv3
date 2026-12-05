@@ -66,7 +66,7 @@
 
     <button
         type="submit"
-        class="w-full rounded-lg bg-blue-600 px-4 py-3 font-medium text-white transition hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 cursor-pointer">
+        class="mx-auto block w-fit whitespace-nowrap rounded-lg bg-blue-600 px-6 py-3 font-medium text-white transition hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 cursor-pointer">
         เข้าสู่ระบบ
     </button>
 </form>
