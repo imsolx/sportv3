@@ -1,0 +1,5 @@
+/* หน้าที่: ไฟล์ต้นทางสำหรับสร้าง Tailwind CSS
+   การทำงาน: นำเข้า Tailwind และระบุโฟลเดอร์ที่ใช้ค้นหา class */
+@import "tailwindcss";
+@source "../public";
+@source "../app";
