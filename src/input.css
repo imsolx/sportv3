@@ -1,5 +1,64 @@
-/* หน้าที่: ไฟล์ต้นทางสำหรับสร้าง Tailwind CSS
-   การทำงาน: นำเข้า Tailwind และระบุโฟลเดอร์ที่ใช้ค้นหา class */
+/*
+ * หน้าที่: กำหนดมาตรฐานหน้าตากลางของระบบ Sport V3
+ * การทำงาน: นำเข้า Tailwind CSS และกำหนด Design Tokens
+ * สำหรับฟอนต์ สี ขนาดตัวอักษร และมุมโค้ง
+ */
+
+/* Import Tailwind CSS และฟอนต์ในโปรเจกต์ */
 @import "tailwindcss";
+@import "./prompt.css";
+
+/* ตำแหน่งค้นหา Tailwind Classes */
 @source "../public";
 @source "../app";
+
+/* Design System */
+@theme static {
+    /* Typography */
+    --font-sans: "Prompt", "Tahoma", sans-serif;
+
+    --text-page-title: 1.75rem;
+    --text-section-title: 1.25rem;
+    --text-card-title: 1rem;
+    --text-body: 0.875rem;
+    --text-caption: 0.75rem;
+
+    /* Primary Colors */
+    --color-primary: #2563eb;
+    --color-primary-hover: #1d4ed8;
+    --color-primary-soft: #eff6ff;
+
+    /* Background & Surface */
+    --color-background: #f8fafc;
+    --color-surface: #ffffff;
+    --color-border: #e2e8f0;
+
+    /* Text Colors */
+    --color-foreground: #0f172a;
+    --color-muted: #64748b;
+
+    /* Feedback Colors */
+    --color-success: #15803d;
+    --color-success-soft: #f0fdf4;
+
+    --color-warning: #b45309;
+    --color-warning-soft: #fffbeb;
+
+    --color-danger: #dc2626;
+    --color-danger-soft: #fef2f2;
+
+    --color-info: #1d4ed8;
+    --color-info-soft: #eff6ff;
+
+    /* Border Radius */
+    --radius-control: 0.5rem;
+    --radius-card: 0.75rem;
+    --radius-panel: 1rem;
+}
+
+/* รูปแบบตัวอักษรพื้นฐาน */
+@layer base {
+    body {
+        font-family: var(--font-sans);
+    }
+}
