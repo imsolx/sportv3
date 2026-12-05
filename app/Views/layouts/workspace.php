@@ -1,0 +1,95 @@
+<?php
+
+/**
+ * หน้าที่: กำหนดโครงสร้างหน้าจอกลางสำหรับ Workspace
+ * การทำงาน: โหลด Local Font, Font Awesome และ Tailwind CSS
+ * พร้อมจัดวาง Header, Main Content และ Footer
+ *
+ * @var array $data
+ * @var string $content
+ */
+
+declare(strict_types=1);
+
+// ป้องกันการเรียก Layout โดยไม่ผ่านระบบหลัก
+if (!defined('BASE_PATH')) {
+    http_response_code(404);
+    exit;
+}
+
+// กำหนดเวอร์ชัน CSS เพื่อป้องกัน Cache เก่า
+$cssPath = BASE_PATH . '/public/assets/css/styles.css';
+$cssVersion = is_file($cssPath) ? filemtime($cssPath) : false;
+$cssUrl = 'assets/css/styles.css';
+
+if ($cssVersion !== false) {
+    $cssUrl .= '?v=' . $cssVersion;
+}
+
+?>
+
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title><?= e($data['title'] ?? 'Workspace') ?> — Sport V3</title>
+
+    <!-- โหลด Local Font ล่วงหน้า -->
+    <link
+        rel="preload"
+        href="assets/fonts/prompt/prompt-thai-400.woff2"
+        as="font"
+        type="font/woff2"
+        crossorigin>
+
+    <!-- Font Awesome CDN -->
+    <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
+
+    <!-- Tailwind CSS พร้อม Cache Busting -->
+    <link rel="stylesheet" href="<?= e($cssUrl) ?>">
+
+</head>
+
+<body class="flex min-h-dvh flex-col bg-white font-sans text-foreground antialiased">
+
+    <!-- แสดง Header เมื่อเปิดใช้งาน Workspace Header -->
+    <?php if (!empty($data['workspace_header_enabled'])): ?>
+
+        <?php
+        require __DIR__
+            . '/../components/workspace-header.php';
+        ?>
+
+    <?php endif; ?>
+
+    <!-- พื้นที่แสดงเนื้อหาหลัก -->
+    <main
+        id="main-content"
+        class="mx-auto w-full max-w-7xl flex-1
+               px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+
+        <?= $content ?>
+
+    </main>
+
+    <!-- ส่วนท้ายของ Workspace -->
+    <footer class="border-t border-border bg-surface">
+
+        <div class="mx-auto max-w-7xl px-4 py-4
+                    text-center text-caption text-muted
+                    sm:px-6 lg:px-8">
+
+            Sport V3 — ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา
+
+        </div>
+
+    </footer>
+
+</body>
+
+</html>

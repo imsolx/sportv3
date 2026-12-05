@@ -1,174 +1,306 @@
 <?php
 
-declare(strict_types=1);
-
 /**
- * แสดงรายการโครงการที่ผู้ใช้ได้รับมอบหมาย
- * รับข้อมูลจาก TournamentController ผ่าน $data
- * พร้อมลิงก์เปิด Dashboard ของแต่ละโครงการ
+ * หน้าที่: แสดงรายการโครงการที่ผู้ใช้มีสิทธิ์เข้าถึง
+ * การทำงาน: ค้นหาโครงการ จัดวาง Responsive Grid
+ * และเรียกใช้ Tournament Card Component
  *
  * @var array $data
  */
+
+declare(strict_types=1);
 
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
 }
 
-// กำหนดชื่อและสีสำหรับสถานะโครงการ
-$statusOptions = [
-    'DRAFT' => [
-        'label' => 'ฉบับร่าง',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-    'PUBLISHED' => [
-        'label' => 'เผยแพร่แล้ว',
-        'class' => 'bg-blue-100 text-blue-700',
-    ],
-    'ONGOING' => [
-        'label' => 'กำลังดำเนินการ',
-        'class' => 'bg-emerald-50 text-emerald-800',
-    ],
-    'COMPLETED' => [
-        'label' => 'สิ้นสุดแล้ว',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-    'CANCELLED' => [
-        'label' => 'ยกเลิก',
-        'class' => 'bg-red-50 text-red-700',
-    ],
-    'ARCHIVED' => [
-        'label' => 'เก็บถาวร',
-        'class' => 'bg-amber-50 text-amber-800',
-    ],
-];
+// รับรายการโครงการที่ผ่านการตรวจสอบสิทธิ์แล้ว
+$tournaments = $data['tournaments'];
+$totalCount = count($tournaments);
+
+// รับคำค้นหาจาก GET Request
+$search = $_GET['q'] ?? '';
+$search = is_string($search) ? trim($search) : '';
+
+// กรองเฉพาะรายการโครงการที่ได้รับอนุญาต
+$filteredTournaments = $tournaments;
+
+if ($search !== '') {
+    $filteredTournaments = array_filter(
+        $tournaments,
+        static function (array $item) use ($search): bool {
+            $name = (string) $item['name'];
+
+            if (function_exists('mb_stripos')) {
+                return mb_stripos(
+                    $name,
+                    $search,
+                    0,
+                    'UTF-8'
+                ) !== false;
+            }
+
+            return stripos($name, $search) !== false;
+        }
+    );
+}
+
+$filteredCount = count($filteredTournaments);
+
 ?>
 
-<p class="text-sm font-medium text-blue-600">
-    Sport V3
-</p>
+<!-- Page Heading -->
+<div class="space-y-2">
 
-<h1 class="mt-2 text-2xl font-semibold">
-    โครงการของคุณ
-</h1>
+    <h1 class="text-page-title font-semibold">
+        โครงการของคุณ
+    </h1>
 
-<p class="mt-2 text-sm leading-6 text-slate-500">
-    รายการโครงการที่คุณได้รับมอบหมายให้ร่วมดำเนินงาน
-</p>
+    <p class="text-body leading-relaxed text-muted">
+        เลือกโครงการที่ต้องการเข้าใช้งาน
+    </p>
 
-<?php // แสดงข้อผิดพลาดก่อน หากมีจะไม่แสดงรายการโครงการ 
-?>
+</div>
+
 <?php if ($data['error'] !== ''): ?>
 
+    <!-- Error State -->
     <div
         role="alert"
-        class="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700">
-        <?= e($data['error']) ?>
+        class="mt-6 flex items-start gap-2
+               text-body text-danger">
+
+        <i class="fa-solid fa-circle-exclamation
+                  mt-0.5 shrink-0"
+            aria-hidden="true"></i>
+
+        <span><?= e($data['error']) ?></span>
+
     </div>
 
-<?php elseif ($data['tournaments'] === []): ?>
+<?php elseif ($totalCount === 0): ?>
 
-    <div class="mt-6 rounded-xl border border-slate-300 p-5">
-        <h2 class="font-medium">
-            ยังไม่มีโครงการที่คุณเข้าถึงได้
+    <!-- Empty State: ยังไม่มีโครงการ -->
+    <section class="mt-8 rounded-panel border
+                    border-border bg-surface
+                    px-6 py-16 text-center">
+
+        <div class="mx-auto flex size-16 items-center
+                    justify-center rounded-full
+                    bg-primary-soft text-primary">
+
+            <i class="fa-solid fa-folder-open text-2xl"
+                aria-hidden="true"></i>
+
+        </div>
+
+        <h2 class="mt-5 text-section-title font-semibold">
+            ยังไม่มีโครงการ
         </h2>
 
-        <p class="mt-2 text-sm leading-6 text-slate-500">
-            เมื่อได้รับมอบหมายเป็นทีมงาน
+        <p class="mx-auto mt-2 max-w-sm text-body
+                  leading-relaxed text-muted">
+
+            เมื่อคุณได้รับมอบหมายให้เป็นทีมงาน
             โครงการจะแสดงในหน้านี้
+
         </p>
-    </div>
+
+    </section>
 
 <?php else: ?>
 
-    <p class="mt-6 text-sm text-slate-500">
-        ทั้งหมด <?= count($data['tournaments']) ?> โครงการ
-    </p>
+    <!-- Search และจำนวนโครงการ -->
+    <div class="mt-8 flex flex-wrap items-center
+                justify-between gap-4">
 
-    <div class="mt-4 space-y-4">
-        <?php foreach ($data['tournaments'] as $tournament): ?>
-            <?php
-            // เตรียมสถานะสำหรับการ์ดโครงการปัจจุบัน
-            $status = $statusOptions[$tournament['status']] ?? [
-                'label' => 'ไม่ทราบสถานะ',
-                'class' => 'bg-slate-100 text-slate-700',
-            ];
-            ?>
+        <form
+            method="get"
+            action="tournaments.php"
+            role="search"
+            class="flex w-full max-w-md flex-wrap
+                   items-center gap-2">
 
-            <article class="rounded-xl border border-slate-300 p-5">
-                <span
-                    class="inline-flex rounded-full px-3 py-1 text-xs font-medium <?= e($status['class']) ?>">
-                    <?= e($status['label']) ?>
-                </span>
+            <div class="relative min-w-0 flex-1">
 
-                <h2 class="mt-3 text-lg font-semibold">
-                    <?= e($tournament['name']) ?>
-                </h2>
+                <label
+                    for="tournament-search"
+                    class="sr-only">
+                    ค้นหาชื่อโครงการ
+                </label>
 
-                <dl class="mt-4 space-y-3 text-sm">
-                    <div>
-                        <dt class="text-slate-500">
-                            บทบาทของคุณ
-                        </dt>
-                        <dd class="mt-1 font-medium">
-                            <?= e($tournament['role_name']) ?>
-                        </dd>
-                    </div>
+                <i class="fa-solid fa-magnifying-glass
+                          pointer-events-none absolute
+                          left-3 top-1/2 -translate-y-1/2
+                          text-muted"
+                    aria-hidden="true"></i>
 
-                    <div>
-                        <dt class="text-slate-500">
-                            วันเริ่มต้น
-                        </dt>
-                        <dd class="mt-1">
-                            <?= e(
-                                $tournament['starts_on']
-                                    ?? 'ยังไม่กำหนด'
-                            ) ?>
-                        </dd>
-                    </div>
+                <input
+                    id="tournament-search"
+                    type="search"
+                    name="q"
+                    value="<?= e($search) ?>"
+                    placeholder="ค้นหาชื่อโครงการ"
+                    maxlength="100"
 
-                    <div>
-                        <dt class="text-slate-500">
-                            วันสิ้นสุด
-                        </dt>
-                        <dd class="mt-1">
-                            <?= e(
-                                $tournament['ends_on']
-                                    ?? 'ยังไม่กำหนด'
-                            ) ?>
-                        </dd>
-                    </div>
-                </dl>
+                    class="block min-h-11 w-full
+                           rounded-control border
+                           border-muted bg-surface
+                           py-2.5 pl-10 pr-3
+                           text-body
+                           placeholder:text-muted
+                           focus-visible:outline-2
+                           focus-visible:outline-primary">
 
-                <?php // ปุ่มอยู่ภายในการ์ดและส่งรหัสโครงการนี้เท่านั้น 
-                ?>
+            </div>
+
+            <button
+                type="submit"
+                class="min-h-11 cursor-pointer
+                       rounded-control bg-primary
+                       px-4 py-2 text-body
+                       font-medium text-white
+                       transition-colors
+                       hover:bg-primary-hover
+                       focus-visible:outline-2
+                       focus-visible:outline-offset-2
+                       focus-visible:outline-primary">
+
+                ค้นหา
+
+            </button>
+
+            <?php if ($search !== ''): ?>
+
                 <a
-                    href="tournament-dashboard.php?tournament_id=<?= e(
-                                                                        rawurlencode(
-                                                                            (string) $tournament['tournament_id']
-                                                                        )
-                                                                    ) ?>"
-                    class="mt-5 block rounded-lg bg-blue-600 px-4 py-3 text-center font-medium text-white transition hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
-                    เข้าโครงการ
-                </a>
-            </article>
+                    href="tournaments.php"
+                    class="inline-flex min-h-11
+                           items-center rounded-control
+                           px-3 text-body text-muted
+                           hover:bg-primary-soft
+                           hover:text-primary
+                           focus-visible:outline-2
+                           focus-visible:outline-primary">
 
-        <?php endforeach; ?>
+                    ล้างการค้นหา
+
+                </a>
+
+            <?php endif; ?>
+
+        </form>
+
+        <!-- จำนวนโครงการ -->
+        <p class="text-body text-muted">
+
+            <?php if ($search !== ''): ?>
+
+                พบ <?= $filteredCount ?>
+                จาก <?= $totalCount ?> โครงการ
+
+            <?php else: ?>
+
+                ทั้งหมด <?= $totalCount ?> โครงการ
+
+            <?php endif; ?>
+
+        </p>
+
     </div>
+
+    <?php if ($filteredCount === 0): ?>
+
+        <!-- Empty Search Result -->
+        <section class="mt-6 rounded-panel border
+                        border-border bg-surface
+                        px-6 py-16 text-center">
+
+            <div class="mx-auto flex size-16
+                        items-center justify-center
+                        rounded-full bg-background
+                        text-muted">
+
+                <i class="fa-solid fa-magnifying-glass text-2xl"
+                    aria-hidden="true"></i>
+
+            </div>
+
+            <h2 class="mt-5 text-section-title font-semibold">
+                ไม่พบโครงการที่ค้นหา
+            </h2>
+
+            <p class="mt-2 text-body text-muted">
+                ลองใช้ชื่อโครงการหรือคำค้นหาอื่น
+            </p>
+
+            <a
+                href="tournaments.php"
+                class="mt-5 inline-flex min-h-11
+                       items-center justify-center
+                       rounded-control border border-border
+                       px-4 py-2 text-body font-medium
+                       hover:bg-background
+                       focus-visible:outline-2
+                       focus-visible:outline-primary">
+
+                แสดงโครงการทั้งหมด
+
+            </a>
+
+        </section>
+
+    <?php else: ?>
+
+        <!-- Tournament Grid -->
+        <section
+            aria-label="รายการโครงการ"
+            class="mt-6 grid gap-6
+                   grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))]">
+
+            <?php foreach ($filteredTournaments as $tournament): ?>
+
+                <?php
+                require __DIR__
+                    . '/../components/tournament-card.php';
+                ?>
+
+            <?php endforeach; ?>
+
+        </section>
+
+    <?php endif; ?>
 
 <?php endif; ?>
 
-<?php // ส่งคำขอออกจากระบบแบบ POST พร้อม CSRF token 
-?>
-<form method="post" action="logout.php" class="mt-6">
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="<?= e(csrf_token()) ?>">
+<!-- Logout ชั่วคราวก่อนเชื่อมต่อ Workspace Header -->
+<?php if (empty($data['workspace_header_enabled'])): ?>
 
-    <button
-        type="submit"
-        class="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-medium text-slate-700 transition hover:bg-slate-100">
-        ออกจากระบบ
-    </button>
-</form>
+    <form method="post" action="logout.php" class="mt-8">
+
+        <input
+            type="hidden"
+            name="csrf_token"
+            value="<?= e(csrf_token()) ?>">
+
+        <button
+            type="submit"
+            class="flex min-h-11 w-full cursor-pointer
+                   items-center justify-center gap-2
+                   rounded-control border border-border
+                   bg-surface px-4 py-2
+                   text-body font-medium
+                   hover:bg-background
+                   focus-visible:outline-2
+                   focus-visible:outline-primary">
+
+            <i class="fa-solid fa-right-from-bracket"
+                aria-hidden="true"></i>
+
+            ออกจากระบบ
+
+        </button>
+
+    </form>
+
+<?php endif; ?>
