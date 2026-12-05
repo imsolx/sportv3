@@ -6,23 +6,28 @@
 /** @var array $data */
 ?>
 
-<p class="text-sm font-medium text-blue-600">
+<p class="text-sm font-medium text-blue-600 flex justify-center">
     Sport V3
 </p>
 
-<h1 class="mt-2 text-2xl font-semibold">
+<h1 class="mt-2  text-2xl font-semibold flex justify-center">
     เข้าสู่ระบบ
 </h1>
 
-<p class="mt-2 text-sm text-slate-500">
+<p class="mt-2 text-sm text-slate-500 flex justify-center">
     ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา
 </p>
 
 <?php if ($data['error'] !== ''): ?>
     <div
         role="alert"
-        class="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">
-        <?= e($data['error']) ?>
+        class="mt-5 flex items-center gap-1.5 text-body text-danger">
+
+        <i class="fa-solid fa-circle-exclamation shrink-0"
+            aria-hidden="true"></i>
+
+        <span><?= e($data['error']) ?></span>
+
     </div>
 <?php endif; ?>
 

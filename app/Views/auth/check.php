@@ -24,6 +24,7 @@
     <title>ตรวจระบบบัญชี — Sport V3</title>
 
     <link rel="preload" href="assets/fonts/prompt/prompt-thai-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
     <link rel="stylesheet" href="assets/css/styles.css">
 </head>
 

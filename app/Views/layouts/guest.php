@@ -1,12 +1,22 @@
 <?php
 
-// หน้าที่: กำหนดโครงสร้างหน้าจอกลางสำหรับผู้ใช้งานทั่วไป
-// การทำงาน: โหลด Theme กลาง จัดวางเนื้อหา และรองรับ Responsive Layout
+// หน้าที่: กำหนดโครงสร้างหน้าจอกลางสำหรับ Guest View
+// การทำงาน: โหลด Local Font และ Tailwind CSS พร้อม Cache Busting
+// และจัดวางเนื้อหาให้รองรับหน้าจอทุกขนาด
 
 /**
  * @var array $data
  * @var string $content
  */
+
+// กำหนดเวอร์ชัน CSS จากเวลาแก้ไขไฟล์ล่าสุด
+$cssPath = dirname(__DIR__, 3) . '/public/assets/css/styles.css';
+$cssVersion = is_file($cssPath) ? filemtime($cssPath) : false;
+$cssUrl = 'assets/css/styles.css';
+
+if ($cssVersion !== false) {
+    $cssUrl .= '?v=' . $cssVersion;
+}
 ?>
 
 <!DOCTYPE html>
@@ -18,14 +28,22 @@
 
     <title><?= e($data['title']) ?> — Sport V3</title>
 
-    <!-- โหลด Tailwind CSS และ Design Tokens กลาง -->
-    <link rel="preload" href="assets/fonts/prompt/prompt-thai-400.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="assets/css/styles.css">
+    <!-- โหลดฟอนต์หลักล่วงหน้า -->
+    <link
+        rel="preload"
+        href="assets/fonts/prompt/prompt-thai-400.woff2"
+        as="font"
+        type="font/woff2"
+        crossorigin>
+
+    <!-- โหลด Tailwind CSS พร้อม Cache Busting -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
+    <link rel="stylesheet" href="<?= e($cssUrl) ?>">
 </head>
 
 <body class="min-h-screen bg-background font-sans text-foreground antialiased">
 
-    <!-- จัดตำแหน่งเนื้อหาให้อยู่กึ่งกลางหน้าจอ -->
+    <!-- จัดตำแหน่งเนื้อหากึ่งกลางหน้าจอ -->
     <main class="flex min-h-dvh items-center justify-center px-4 py-6 sm:py-12">
 
         <!-- กล่องเนื้อหาหลักสำหรับ Guest View -->

@@ -7,7 +7,8 @@
     "dev": "npm run watch:css",
     "build": "npm run build:css",
     "build:css": "tailwindcss -i ./src/input.css -o ./public/assets/css/styles.css --minify",
-    "watch:css": "tailwindcss -i ./src/input.css -o ./public/assets/css/styles.css --watch"
+    "watch:css": "tailwindcss -i ./src/input.css -o ./public/assets/css/styles.css --watch",
+    "publish:github": "node scripts/publish-github.js"
   },
   "keywords": [],
   "author": "",
