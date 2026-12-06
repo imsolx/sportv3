@@ -43,28 +43,24 @@ if (!is_array($plannedMenus)) {
 // เปิดใช้งานเมนูจัดการทัวร์นาเมนท์
 // ==========================================
 
-$managementMenu = null;
-
+$readyMenus = [];
 $remainingPlannedMenus = [];
+$readyPaths = [
+    'tournament' => 'tournament-management.php',
+    'staff' => 'tournament-staff.php',
+];
 
 foreach ($plannedMenus as $menu) {
-
-    if (($menu['key'] ?? '') === 'tournament') {
-
-        $managementMenu = $menu;
-
+    $key = $menu['key'] ?? '';
+    if (isset($readyPaths[$key])) {
+        $readyMenus[] = $menu + [
+            'url' => $readyPaths[$key] . '?tournament_id=' . rawurlencode($sidebarTournamentId),
+        ];
         continue;
     }
-
     $remainingPlannedMenus[] = $menu;
 }
 
-$managementUrl =
-    'tournament-management.php?tournament_id='
-    . rawurlencode($sidebarTournamentId);
-
-$isManagementActive =
-    ($data['active_menu'] ?? '') === 'tournament';
 
 // URL หน้าภาพรวมโครงการ
 $overviewUrl = 'tournament-dashboard.php?tournament_id='
@@ -217,38 +213,39 @@ $focusClass = '
 
             </li>
 
-            <?php if ($managementMenu !== null): ?>
-                <!-- เมนูจัดการทัวร์นาเมนท์ -->
+            <?php foreach ($readyMenus as $menu): ?>
+                <?php $isActive = $activeMenu === $menu['key']; ?>
+                <!-- เมนูจัดการที่เปิดใช้งาน -->
                 <li>
                     <a
-                        href="<?= e($managementUrl) ?>"
-                        title="<?= e($managementMenu['label']) ?>"
+                        href="<?= e($menu['url']) ?>"
+                        title="<?= e($menu['label']) ?>"
 
-                        <?php if ($isManagementActive): ?>
+                        <?php if ($isActive): ?>
                         aria-current="page"
                         <?php endif; ?>
 
                         class="<?= e($menuItemClass) ?>
                                <?= e(
-                                    $isManagementActive
+                                    $isActive
                                         ? $activeMenuClass
                                         : $normalMenuClass
                                 ) ?>
                                <?= e($focusClass) ?>">
 
                         <i
-                            class="<?= e($managementMenu['icon']) ?>
+                            class="<?= e($menu['icon']) ?>
                                    <?= e($menuIconClass) ?>"
                             aria-hidden="true">
                         </i>
 
                         <span class="<?= e($menuLabelClass) ?>">
-                            <?= e($managementMenu['label']) ?>
+                            <?= e($menu['label']) ?>
                         </span>
 
                     </a>
                 </li>
-            <?php endif; ?>
+            <?php endforeach; ?>
 
         </ul>
 
