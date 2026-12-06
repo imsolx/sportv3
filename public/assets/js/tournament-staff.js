@@ -66,18 +66,210 @@ document.querySelectorAll("[data-staff-manage-dialog]").forEach((dialog) => {
 });
 
 // ==========================================
-// Staff Action Confirmation
+// Shared Dialog Controller
 // ==========================================
 
-// ยืนยันก่อนส่งคำสั่งไปยัง Backend
+// เปิดหน้าต่างและสลับระหว่าง Dialog
+document.querySelectorAll("[data-dialog-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+        const targetId = button.getAttribute("aria-controls");
+        const target = document.getElementById(targetId);
+
+        if (!(target instanceof HTMLDialogElement) || target.open) {
+            return;
+        }
+
+        // ปิดหน้าต่างเดิมก่อนเปิดหน้าต่างใหม่
+        const current = button.closest("dialog");
+
+        if (current && current.open) {
+            current.close();
+        }
+
+        target.showModal();
+    });
+});
+
+// ควบคุมการปิด Shared Dialog
+document.querySelectorAll("dialog[data-dialog]").forEach((dialog) => {
+    dialog.querySelectorAll("[data-dialog-close]").forEach((button) => {
+        button.addEventListener("click", () => {
+            dialog.close();
+        });
+    });
+
+    // ปิดเมื่อคลิกนอกหน้าต่าง
+    dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) {
+            return;
+        }
+
+        const rect = dialog.getBoundingClientRect();
+
+        const outside =
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom;
+
+        if (outside) {
+            dialog.close();
+        }
+    });
+});
+
+// เปิดหน้าต่างอัตโนมัติเมื่อ Backend ส่งข้อผิดพลาด
+const autoDialog = document.querySelector('dialog[data-dialog-open-on-load="true"]');
+
+if (autoDialog instanceof HTMLDialogElement && !autoDialog.open) {
+    autoDialog.showModal();
+}
+
+// ==========================================
+// Shared Confirmation Controller
+// ==========================================
+
+const confirmDialog = document.getElementById("shared-confirm-dialog");
+
+const confirmTitle = confirmDialog?.querySelector("#shared-confirm-dialog-heading");
+
+const confirmMessage = confirmDialog?.querySelector("[data-confirm-message]");
+const confirmDetail = confirmDialog?.querySelector("[data-confirm-detail]");
+
+const confirmButton = confirmDialog?.querySelector("[data-confirm-submit]");
+
+let pendingAction = null;
+
+// ป้องกันการเรียก Confirmation ซ้ำเมื่อส่งฟอร์ม
+const approvedForms = new WeakSet();
+
+// ตรวจสอบคำสั่งก่อนส่งฟอร์ม
 document.addEventListener("submit", (event) => {
-    if (!(event.target instanceof HTMLFormElement)) {
+    const form = event.target;
+
+    if (!(form instanceof HTMLFormElement)) {
         return;
     }
 
-    const message = event.target.dataset.staffConfirm;
+    if (approvedForms.has(form)) {
+        approvedForms.delete(form);
+        return;
+    }
 
-    if (message && !window.confirm(message)) {
-        event.preventDefault();
+    const message = form.dataset.confirmMessage || form.dataset.staffConfirm;
+    const detail = form.dataset.confirmDetail || "";
+
+    if (!message) {
+        return;
+    }
+
+    // รองรับ View เดิมที่ยังไม่มี Shared Confirmation
+    if (!(confirmDialog instanceof HTMLDialogElement) || !confirmTitle || !confirmMessage || !confirmButton) {
+        const prompt = [form.dataset.confirmTitle, message, detail].filter(Boolean).join("\n");
+        if (!window.confirm(prompt)) {
+            event.preventDefault();
+        }
+
+        return;
+    }
+
+    event.preventDefault();
+
+    if (confirmDialog.open || pendingAction) {
+        return;
+    }
+
+    const tone = form.dataset.confirmTone || "primary";
+
+    const allowedTones = ["primary", "warning", "danger"];
+
+    const currentDialog = form.closest("dialog");
+
+    // เก็บข้อมูลฟอร์มที่รอการยืนยัน
+    pendingAction = {
+        form: form,
+        submitter: event.submitter,
+        previousDialog: currentDialog,
+    };
+
+    // กำหนดเนื้อหาตามคำสั่ง
+    confirmTitle.textContent = form.dataset.confirmTitle || "ยืนยันการดำเนินการ";
+
+    confirmMessage.textContent = detail && !confirmDetail ? message + " " + detail : message;
+    if (confirmDetail) {
+        confirmDetail.textContent = detail;
+        confirmDetail.hidden = !detail;
+    }
+
+    confirmButton.textContent = form.dataset.confirmLabel || "ยืนยัน";
+
+    confirmButton.dataset.tone = allowedTones.includes(tone) ? tone : "primary";
+
+    // ไม่เปิด Dialog ซ้อนกัน
+    if (currentDialog && currentDialog.open) {
+        currentDialog.close();
+    }
+
+    confirmDialog.showModal();
+});
+
+// ==========================================
+// Confirm Action
+// ==========================================
+
+confirmButton?.addEventListener("click", () => {
+    if (!pendingAction) {
+        return;
+    }
+
+    const action = pendingAction;
+
+    pendingAction = null;
+
+    confirmDialog.close();
+
+    if (!action.form.isConnected) {
+        return;
+    }
+
+    // กลับไปยังหน้าต่างเดิมก่อนส่งฟอร์ม
+    // เพื่อให้ Browser แสดง Validation ได้หากข้อมูลไม่ครบ
+    if (action.previousDialog?.isConnected && !action.previousDialog.open) {
+        action.previousDialog.showModal();
+    }
+
+    approvedForms.add(action.form);
+
+    try {
+        if (action.submitter instanceof HTMLElement && action.submitter.form === action.form) {
+            action.form.requestSubmit(action.submitter);
+        } else {
+            action.form.requestSubmit();
+        }
+    } finally {
+        approvedForms.delete(action.form);
+    }
+});
+
+// ==========================================
+// Cancel Action
+// ==========================================
+
+confirmDialog?.addEventListener("close", () => {
+    if (!pendingAction) {
+        return;
+    }
+
+    const action = pendingAction;
+
+    pendingAction = null;
+
+    // เมื่อยกเลิก ให้กลับไปหน้าต่างเดิม
+    if (action.previousDialog?.isConnected && !action.previousDialog.open) {
+        action.previousDialog.showModal();
+    }
+
+    if (action.submitter?.isConnected) {
+        action.submitter.focus();
     }
 });

@@ -27,6 +27,10 @@
     --container-content: 64rem;
     --container-auth: 26.25rem;
 
+    /* Dialog Size System */
+    --container-dialog-sm: 24rem;
+    --container-dialog-md: 28rem;
+    --container-dialog-lg: 40rem;
     --spacing-sidebar: 16rem;
     --spacing-sidebar-collapsed: 4.5rem;
 
@@ -36,6 +40,12 @@
 
     --spacing-section: 1.5rem;
     --spacing-card: 1.5rem;
+
+    /* Dialog Spacing System */
+    --spacing-dialog-mobile: 1rem;
+    --spacing-dialog-desktop: 1.25rem;
+    --spacing-dialog-gap: 1rem;
+    --spacing-dialog-action: 0.5rem;
 
     /* ------------------------------------
        2. Typography
@@ -148,7 +158,9 @@
         color: var(--color-foreground);
     }
 
-    :where(button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]):enabled:not([aria-disabled="true"]),
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]):enabled:not(
+            [aria-disabled="true"]
+        ),
     :where(a[href], summary, [role="button"]):not(:disabled):not([disabled]):not([aria-disabled="true"]) {
         cursor: pointer;
     }
