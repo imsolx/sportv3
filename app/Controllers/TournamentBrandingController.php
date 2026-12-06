@@ -108,7 +108,7 @@ final class TournamentBrandingController
             // 4. ตรวจสอบขนาด HTTP Request
             // ==================================
 
-            if ($this->isPostTooLarge()) {
+            if (\post_body_too_large()) {
 
                 $data['http_status'] = 413;
 
@@ -315,63 +315,7 @@ final class TournamentBrandingController
 
 
     // ==========================================
-    // 11. ตรวจสอบ POST Request Size
-    // ==========================================
-
-    private function isPostTooLarge(): bool
-    {
-
-        $contentLength = (string) (
-            $_SERVER['CONTENT_LENGTH'] ?? ''
-        );
-
-        if (!ctype_digit($contentLength)) {
-
-            return false;
-        }
-
-        $postMaxSize = trim(
-            (string) ini_get('post_max_size')
-        );
-
-        // รองรับค่าจาก php.ini เช่น 8M, 16M, 1G
-        if (
-            preg_match(
-                '/\A([0-9]+)([KMG]?)\z/i',
-                $postMaxSize,
-                $matches
-            ) !== 1
-        ) {
-
-            return false;
-        }
-
-        $multiplier = match (strtoupper($matches[2])) {
-
-            'K' => 1024,
-
-            'M' => 1024 ** 2,
-
-            'G' => 1024 ** 3,
-
-            default => 1,
-        };
-
-        $maxBytes =
-            (float) $matches[1] * $multiplier;
-
-        // ค่า 0 หมายถึงไม่จำกัด POST Size
-        if ($maxBytes <= 0) {
-
-            return false;
-        }
-
-        return (float) $contentLength > $maxBytes;
-    }
-
-
-    // ==========================================
-    // 12. Internal Error Handling
+    // 11. Internal Error Handling
     // ==========================================
 
     private function internalError(

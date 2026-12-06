@@ -18,7 +18,7 @@ use App\Core\Database;
 use App\Repositories\PermissionRepository;
 use App\Services\AuthService;
 use App\Services\NavigationService;
-use App\Services\TournamentManagementService;
+use App\Services\TournamentBrandingService;
 
 
 // ==========================================
@@ -62,13 +62,12 @@ try {
     // ======================================
 
     $service = require dirname(__DIR__)
-        . '/app/bootstrap-tournament-management.php';
+        . '/app/bootstrap-tournament-branding.php';
 
-    if (!$service instanceof TournamentManagementService) {
+    if (!$service instanceof TournamentBrandingService) {
 
         throw new RuntimeException(
-            'Management bootstrap must return '
-                . 'TournamentManagementService.'
+            'Branding bootstrap must return TournamentBrandingService.'
         );
     }
 
@@ -169,7 +168,7 @@ try {
         is_array($data['tournament'])
         && in_array(
             $data['http_status'],
-            [200, 409, 422],
+            [200, 409, 413, 422],
             true
         )
     ) {

@@ -51,7 +51,8 @@ final class TournamentManagementService
 
     public function updateGeneralForCurrentUser(
         string $tournamentId,
-        array $input
+        array $input,
+        bool $withinTransaction = false
     ): bool {
 
         $user = $this->requireTournamentUser();
@@ -90,11 +91,6 @@ final class TournamentManagementService
 
         foreach ($fields as $field) {
 
-            // ตรวจสอบหมายเลขเวอร์ชันจากฟอร์ม
-            $expectedRevision = $this->validateRevision(
-                $input['general_revision']
-            );
-
             if (!array_key_exists($field, $input)) {
 
                 throw new DomainException(
@@ -105,13 +101,7 @@ final class TournamentManagementService
         }
 
 
-        $expectedRevision = $input['general_revision'] ?? null;
-        if (!is_string($expectedRevision)) {
-            throw new DomainException(
-                'หมายเลขเวอร์ชันข้อมูลไม่ถูกต้อง',
-                422
-            );
-        }
+        $expectedRevision = $this->validateRevision($input['general_revision']);
 
 
         // ======================================
@@ -203,7 +193,8 @@ final class TournamentManagementService
 
                 $endsOn,
 
-                $expectedRevision
+                $expectedRevision,
+                $withinTransaction
 
             );
     }

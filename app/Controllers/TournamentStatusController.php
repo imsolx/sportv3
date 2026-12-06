@@ -1,0 +1,178 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Services\TournamentStatusPolicy;
+use App\Services\TournamentStatusService;
+use DomainException;
+use RuntimeException;
+use Throwable;
+
+/**
+ * หน้าที่: ควบคุม GET/POST สำหรับจัดการสถานะทัวร์นาเมนท์
+ * ตรวจ CSRF, เตรียมข้อมูล View และส่งผล HTTP ให้ Endpoint
+ * Service และ Repository ยังคงเป็นผู้บังคับใช้สิทธิ์และกฎการบันทึก
+ */
+final class TournamentStatusController
+{
+    public function __construct(
+        private TournamentStatusService $statuses,
+        private TournamentStatusPolicy $policy
+    ) {}
+
+    // 1. Request handling (ไม่ส่ง header หรือ render View โดยตรง)
+    public function handle(string $tournamentId): array
+    {
+        $data = [
+            'title' => 'จัดการสถานะทัวร์นาเมนท์',
+            'tournament' => null,
+            'form' => [],
+            'allowed_targets' => [],
+            'blocked_targets' => [],
+            'error' => '',
+            'can_edit' => false,
+            'conflict' => false,
+            'requires_login' => false,
+            'http_status' => 200,
+            'redirect' => null,
+        ];
+
+        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        if (!in_array($method, ['GET', 'POST'], true)) {
+            $data['http_status'] = 405;
+            $data['error'] = 'ไม่รองรับวิธีการส่งคำขอนี้';
+            return $data;
+        }
+
+        try {
+            // 2. อ่านข้อมูลที่ผู้ใช้มีสิทธิ์เข้าถึงก่อนประมวลผล POST
+            $tournament = $this->statuses->getForCurrentUser($tournamentId);
+            $data['tournament'] = $tournament;
+
+            $revision = $tournament['status_revision'] ?? null;
+            if (!is_string($revision) || !$this->validRevision($revision)) {
+                throw new RuntimeException('Missing or invalid status revision.');
+            }
+
+            $targets = $this->policy->allowedTargets((string) $tournament['status']);
+            // ตัวกรองเพื่อแสดง UI เท่านั้น; Repository ตรวจ Readiness ซ้ำเสมอ
+            $data['allowed_targets'] = array_values(array_intersect(
+                $targets,
+                ['CANCELLED', 'ARCHIVED']
+            ));
+            $data['blocked_targets'] = array_values(array_diff($targets, $data['allowed_targets']));
+            $data['can_edit'] = $data['allowed_targets'] !== [];
+            $data['form'] = [
+                'status_revision' => $revision,
+                'target_status' => '',
+                'reason' => '',
+            ];
+
+            if ($method === 'GET') {
+                return $data;
+            }
+
+            // 3. CSRF และข้อมูลฟอร์ม
+            $csrf = $_POST['csrf_token'] ?? null;
+            if (!is_string($csrf) || !\csrf_valid($csrf)) {
+                throw new DomainException('คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่', 403);
+            }
+
+            // เก็บข้อมูลสำหรับแสดงซ้ำเท่านั้น ไม่ใช้ข้อมูลที่ตัดทอนในการบันทึก
+            $data['form'] = $this->formForDisplay($_POST);
+
+            // ส่งข้อมูลเดิมให้ Service ตรวจชนิดข้อมูลและเงื่อนไขทั้งหมด
+            $changed = $this->statuses->updateStatusForCurrentUser($tournamentId, $_POST);
+            if (!$changed) {
+                throw new RuntimeException('Status update did not complete.');
+            }
+
+            // 4. Flash Message และ Post/Redirect/Get
+            $id = (string) $tournament['tournament_id'];
+            $_SESSION['tournament_management_notice'] = [
+                'tournament_id' => $id,
+                'message' => 'เปลี่ยนสถานะทัวร์นาเมนท์สำเร็จ',
+            ];
+            $data['http_status'] = 303;
+            $data['redirect'] = 'tournament-management.php?tournament_id=' . rawurlencode($id);
+            $data['can_edit'] = false;
+            $data['form'] = [];
+            $data['allowed_targets'] = [];
+            $data['blocked_targets'] = [];
+            $data['tournament'] = null; // ไม่ส่ง snapshot เก่าหลัง Commit
+            return $data;
+        } catch (DomainException $exception) {
+            // 5. Domain errors: ไม่เปิดเผยข้อมูลเมื่อสิทธิ์ไม่ผ่าน
+            $code = $exception->getCode();
+            if (!in_array($code, [401, 403, 404, 409, 422], true)) {
+                return $this->internalError($data, $exception);
+            }
+            $data['http_status'] = $code;
+            $data['error'] = $exception->getMessage();
+            $data['requires_login'] = $code === 401;
+
+            if (in_array($code, [401, 403, 404], true)) {
+                return $this->clearProtectedData($data);
+            }
+
+            if ($code === 409) {
+                // ทั้ง stale revision และเงื่อนไขสถานะที่ไม่ผ่าน
+                $data['conflict'] = true;
+                $data['can_edit'] = false;
+                $data['allowed_targets'] = [];
+            } elseif ($code === 422) {
+                // ห้ามเปลี่ยน revision เก่าเป็นค่าล่าสุดโดยอัตโนมัติ
+                $postedRevision = $data['form']['status_revision'] ?? '';
+                $actualRevision = $data['tournament']['status_revision'] ?? null;
+                if ($postedRevision !== $actualRevision) {
+                    $data['can_edit'] = false;
+                    $data['allowed_targets'] = [];
+                }
+            }
+            return $data;
+        } catch (Throwable $exception) {
+            return $this->internalError($data, $exception);
+        }
+    }
+
+    // 6. เตรียมค่าฟอร์มสำหรับแสดงซ้ำอย่างจำกัด (View ต้องใช้ e() เสมอ)
+    private function formForDisplay(array $input): array
+    {
+        $revision = $input['status_revision'] ?? null;
+        $target = $input['target_status'] ?? null;
+        $reason = $input['reason'] ?? null;
+
+        return [
+            'status_revision' => is_string($revision) && $this->validRevision($revision) ? $revision : '',
+            'target_status' => is_string($target) && $this->policy->isKnownStatus($target) ? $target : '',
+            'reason' => is_string($reason) && strlen($reason) <= 2000 && preg_match('//u', $reason) === 1 ? $reason : '',
+        ];
+    }
+
+    private function validRevision(string $value): bool
+    {
+        return preg_match('/\A[1-9][0-9]{0,19}\z/', $value) === 1
+            && (strlen($value) < 20 || strcmp($value, '18446744073709551615') <= 0);
+    }
+
+    private function clearProtectedData(array $data): array
+    {
+        $data['tournament'] = null;
+        $data['form'] = [];
+        $data['can_edit'] = false;
+        $data['allowed_targets'] = [];
+        $data['blocked_targets'] = [];
+        return $data;
+    }
+
+    private function internalError(array $data, Throwable $exception): array
+    {
+        error_log('TournamentStatusController: ' . get_class($exception) . ': ' . $exception->getMessage());
+        $data['http_status'] = 500;
+        $data['error'] = 'เกิดข้อผิดพลาดในการจัดการสถานะทัวร์นาเมนท์';
+        $data['redirect'] = null;
+        return $this->clearProtectedData($data);
+    }
+}

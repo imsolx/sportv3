@@ -52,6 +52,28 @@ final class TournamentBrandingService
         array $input,
         array $files = []
     ): bool {
+        return $this->save($tournamentId, $input, $files);
+    }
+
+    public function updateTournamentForCurrentUser(
+        string $tournamentId,
+        array $input,
+        array $files
+    ): bool {
+        return $this->save(
+            $tournamentId,
+            $input,
+            $files,
+            fn (): bool => $this->management->updateGeneralForCurrentUser($tournamentId, $input, true)
+        );
+    }
+
+    private function save(
+        string $tournamentId,
+        array $input,
+        array $files,
+        ?callable $updateGeneral = null
+    ): bool {
 
         $user = $this->auth->currentUser();
 
@@ -213,7 +235,8 @@ final class TournamentBrandingService
 
                     $removeLogo,
 
-                    $removeCover
+                    $removeCover,
+                    $updateGeneral
 
                 );
         } catch (DomainException $exception) {

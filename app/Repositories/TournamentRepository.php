@@ -110,7 +110,10 @@ final class TournamentRepository
                 t.cover_asset_id,
                 t.status,
                 CAST(t.general_revision AS CHAR) AS general_revision,
+
                 CAST(t.branding_revision AS CHAR) AS branding_revision,
+
+                CAST(t.status_revision AS CHAR) AS status_revision,
                 t.starts_on,
                 t.ends_on,
                 t.timezone_name,

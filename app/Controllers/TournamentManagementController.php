@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Services\TournamentManagementService;
+use App\Services\TournamentBrandingService;
 use DomainException;
 use Throwable;
 
@@ -30,10 +30,11 @@ final class TournamentManagementController
         'starts_on',
         'ends_on',
         'general_revision',
+        'branding_revision',
     ];
 
     public function __construct(
-        private TournamentManagementService $management
+        private TournamentBrandingService $management
     ) {}
 
 
@@ -52,6 +53,7 @@ final class TournamentManagementController
             'error' => '',
             'notice' => '',
             'can_edit' => false,
+            'files_must_be_reselected' => false,
             'conflict' => false,
             'requires_login' => false,
             'http_status' => 200,
@@ -108,6 +110,13 @@ final class TournamentManagementController
             }
 
 
+            if (\post_body_too_large()) {
+                $data['http_status'] = 413;
+                $data['error'] = 'ไฟล์ที่ส่งรวมกันเกินขนาดที่กำหนด กรุณาเลือกไฟล์ที่เล็กลง';
+                $data['files_must_be_reselected'] = true;
+                return $data;
+            }
+
             // ==================================
             // 4. ตรวจสอบ CSRF Token
             // ==================================
@@ -143,9 +152,10 @@ final class TournamentManagementController
             // ==================================
 
             $changed = $this->management
-                ->updateGeneralForCurrentUser(
+                ->updateTournamentForCurrentUser(
                     $id,
-                    $_POST
+                    $_POST,
+                    $_FILES
                 );
 
 
@@ -185,7 +195,7 @@ final class TournamentManagementController
             if (
                 in_array(
                     $code,
-                    [401, 403, 404, 409, 422],
+                    [401, 403, 404, 409, 413, 422],
                     true
                 )
             ) {
@@ -224,6 +234,15 @@ final class TournamentManagementController
                     $data['can_edit'] = false;
                 }
 
+                if ($method === 'POST' && in_array($code, [409, 413, 422], true)) {
+                    foreach (['logo', 'cover'] as $kind) {
+                        if (($_FILES[$kind]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                            $data['files_must_be_reselected'] = true;
+                            break;
+                        }
+                    }
+                }
+
                 return $data;
             }
 
@@ -257,7 +276,7 @@ final class TournamentManagementController
 
             // Revision จาก PDO อาจเป็น Integer
             if (
-                $field === 'general_revision'
+                in_array($field, ['general_revision', 'branding_revision'], true)
                 && is_int($value)
             ) {
 

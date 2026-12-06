@@ -100,6 +100,12 @@ try {
         exit;
     }
 
+    if ($method === 'GET' && $data['http_status'] === 200 && is_array($data['tournament'])) {
+        $id = (string) $data['tournament']['tournament_id'];
+        header('Location: tournament-management.php?tournament_id=' . rawurlencode($id) . '&edit=1', true, 302);
+        exit;
+    }
+
 
     // ======================================
     // 6. Redirect หลังบันทึกสำเร็จ

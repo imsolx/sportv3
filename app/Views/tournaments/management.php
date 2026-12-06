@@ -51,19 +51,26 @@ $managementUrl =
 $editUrl = $managementUrl . '&edit=1';
 
 $revision = (string) ($form['general_revision'] ?? '');
+$brandingRevision = (string) ($form['branding_revision'] ?? '');
+$brandingImages = [
+    ['kind' => 'logo', 'label' => 'โลโก้ทัวร์นาเมนท์', 'asset_field' => 'logo_asset_id', 'preview_class' => 'h-24 aspect-square'],
+    ['kind' => 'cover', 'label' => 'ภาพปกทัวร์นาเมนท์', 'asset_field' => 'cover_asset_id', 'preview_class' => 'h-24 aspect-video'],
+];
 
-$revisionValid =
+$validRevision = static fn (string $value): bool =>
     preg_match(
         '/\A[1-9][0-9]{0,19}\z/',
-        $revision
+        $value
     ) === 1
     && (
-        strlen($revision) < 20
+        strlen($value) < 20
         || strcmp(
-            $revision,
+            $value,
             '18446744073709551615'
         ) <= 0
     );
+
+$revisionValid = $validRevision($revision) && $validRevision($brandingRevision);
 
 // เปิดโหมดแก้ไขเมื่อได้รับ edit=1
 // หรือเมื่อฟอร์มมี Validation Error
@@ -74,7 +81,7 @@ $isEditing =
     && $revisionValid
     && (
         ($_GET['edit'] ?? '') === '1'
-        || $httpStatus === 422
+        || in_array($httpStatus, [413, 422], true)
     );
 
 
@@ -252,6 +259,10 @@ $secondaryButtonClass =
 
                     </p>
 
+                    <?php if ($data['files_must_be_reselected'] ?? false): ?>
+                        <p class="mt-1 text-menu">กรุณาเลือกรูปอีกครั้งก่อนบันทึก</p>
+                    <?php endif; ?>
+
                     <?php if ($conflict): ?>
 
                         <p class="mt-1 text-caption">
@@ -418,6 +429,7 @@ $secondaryButtonClass =
             <form
                 id="tournament-management-form"
                 method="POST"
+                enctype="multipart/form-data"
                 action="<?= e($editUrl) ?>"
                 class="mt-5 min-w-0 space-y-5">
 
@@ -432,6 +444,11 @@ $secondaryButtonClass =
                     type="hidden"
                     name="general_revision"
                     value="<?= e($revision) ?>">
+
+                <input
+                    type="hidden"
+                    name="branding_revision"
+                    value="<?= e($brandingRevision) ?>">
 
                 <!-- General Information -->
 
@@ -594,6 +611,31 @@ $secondaryButtonClass =
                 </div>
 
 
+                <section class="border-t border-border pt-4" aria-labelledby="management-branding-heading">
+                    <h3 id="management-branding-heading" class="flex items-center gap-2 text-section-title font-semibold">
+                        <i class="fa-solid fa-images text-icon-md" aria-hidden="true"></i>
+                        ภาพลักษณ์ทัวร์นาเมนท์
+                    </h3>
+
+                    <div class="mt-3 grid min-w-0 max-w-[33.5rem] grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6">
+                        <?php foreach ($brandingImages as $image): ?>
+                            <div class="row-span-4 mb-4 grid min-w-0 grid-rows-subgrid">
+                                <?php
+                                $imageUpload = [
+                                    'kind' => $image['kind'],
+                                    'label' => $image['label'],
+                                    'mode' => 'edit',
+                                    'current_tournament_id' => $tournamentId,
+                                    'current_asset_id' => $tournament[$image['asset_field']] ?? '',
+                                ];
+                                require __DIR__ . '/../components/image-upload.php';
+                                unset($imageUpload);
+                                ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+
                 <!-- Form Actions -->
 
                 <div class="flex flex-wrap
@@ -623,6 +665,8 @@ $secondaryButtonClass =
                 </div>
 
             </form>
+
+            <script src="assets/js/image-upload.js" defer></script>
 
 
             <!-- =================================
@@ -771,6 +815,141 @@ $secondaryButtonClass =
 
             </div>
 
+
+        <div
+            id="tournament-branding-section"
+            class="mt-4 min-w-0 border-t
+           border-border pt-4">
+
+            <!-- Section Heading -->
+
+            <div class="flex flex-wrap items-center
+                justify-between gap-3">
+
+                <h3 class="flex items-center gap-2
+                   text-section-title font-semibold
+                   leading-tight text-foreground">
+
+                    <i class="fa-solid fa-images text-icon-md"
+                        aria-hidden="true"></i>
+
+                    ภาพลักษณ์ทัวร์นาเมนท์
+
+                </h3>
+
+
+            </div>
+
+
+            <!-- Horizontal Image Layout -->
+
+            <div class="mt-3 flex min-w-0 flex-wrap
+                items-start gap-x-6 gap-y-3">
+
+                <?php foreach ($brandingImages as $image): ?>
+
+                    <?php
+
+                    $assetId = (string) (
+                        $tournament[$image['asset_field']]
+                        ?? ''
+                    );
+
+                    $hasImage = preg_match(
+                        '/\A[1-9][0-9]{0,19}\z/',
+                        $assetId
+                    ) === 1;
+
+                    $imageUrl =
+                        'tournament-media.php?tournament_id='
+                        . rawurlencode($tournamentId)
+                        . '&kind='
+                        . rawurlencode($image['kind']);
+
+                    ?>
+
+                    <div class="min-w-0 max-w-full">
+
+                        <!-- Image Label -->
+
+                        <p class="text-caption
+                          leading-tight text-muted">
+
+                            <?= e($image['label']) ?>
+
+                        </p>
+
+
+                        <!-- Image Preview -->
+
+                        <div
+                            data-branding-preview="<?= e(
+                                                        $image['kind']
+                                                    ) ?>"
+                            class="relative isolate mt-1
+                           max-w-full overflow-hidden
+                           rounded-control
+                           border border-border
+                           bg-background
+                           <?= e(
+                                $image['preview_class']
+                            ) ?>">
+
+                            <!-- Image Placeholder -->
+
+                            <div class="absolute inset-0
+                                flex flex-col
+                                items-center
+                                justify-center
+                                gap-1 text-muted">
+
+                                <i class="fa-solid fa-image
+                                  text-icon-lg"
+                                    aria-hidden="true"></i>
+
+                                <span class="text-caption">
+
+                                    <?= $hasImage
+
+                                        ? 'ไม่สามารถแสดงรูป'
+
+                                        : 'ยังไม่มีรูป' ?>
+
+                                </span>
+
+                            </div>
+
+
+                            <!-- Current Image -->
+
+                            <?php if ($hasImage): ?>
+
+                                <img
+                                    src="<?= e($imageUrl) ?>"
+
+                                    alt="<?= e(
+                                                $image['label']
+                                            ) ?>"
+
+                                    class="absolute inset-0
+                                   h-full w-full
+                                   bg-surface
+                                   object-cover
+                                   object-center"
+
+                                    onerror="this.remove()">
+
+                            <?php endif; ?>
+
+                        </div>
+
+                    </div>
+
+                <?php endforeach; ?>
+
+            </div>
+
+        </div>
 
         <?php endif; ?>
 

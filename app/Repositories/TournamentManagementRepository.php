@@ -40,7 +40,8 @@ final class TournamentManagementRepository
         ?string $locationText,
         ?string $startsOn,
         ?string $endsOn,
-        string $expectedRevision
+        string $expectedRevision,
+        bool $withinTransaction = false
     ): bool {
 
         if (
@@ -74,14 +75,16 @@ final class TournamentManagementRepository
         }
 
         // Repository นี้เป็นผู้ควบคุม Transaction
-        if ($this->pdo->inTransaction()) {
+        if ($this->pdo->inTransaction() !== $withinTransaction) {
 
             throw new RuntimeException(
                 'Unexpected active transaction.'
             );
         }
 
-        $this->pdo->beginTransaction();
+        if (!$withinTransaction) {
+            $this->pdo->beginTransaction();
+        }
 
         try {
 
@@ -163,7 +166,9 @@ final class TournamentManagementRepository
 
             if ($before === $after) {
 
-                $this->pdo->commit();
+                if (!$withinTransaction) {
+                    $this->pdo->commit();
+                }
 
                 // false หมายถึงไม่มีข้อมูลเปลี่ยน
                 return false;
@@ -228,13 +233,15 @@ final class TournamentManagementRepository
             // 6. ยืนยัน Transaction
             // ==================================
 
-            $this->pdo->commit();
+            if (!$withinTransaction) {
+                $this->pdo->commit();
+            }
 
             // true หมายถึงบันทึกการแก้ไขสำเร็จ
             return true;
         } catch (Throwable $exception) {
 
-            if ($this->pdo->inTransaction()) {
+            if (!$withinTransaction && $this->pdo->inTransaction()) {
 
                 $this->pdo->rollBack();
             }

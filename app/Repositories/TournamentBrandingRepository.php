@@ -37,7 +37,8 @@ final class TournamentBrandingRepository
         ?array $logo,
         ?array $cover,
         bool $removeLogo,
-        bool $removeCover
+        bool $removeCover,
+        ?callable $updateGeneral = null
     ): bool {
 
         if (
@@ -111,6 +112,9 @@ final class TournamentBrandingRepository
             }
 
 
+            // บันทึกข้อมูลทั่วไปภายใน Transaction เดียวกับรูปภาพ
+            $generalChanged = $updateGeneral !== null && $updateGeneral();
+
             // ==================================
             // 2. Before Snapshot
             // ==================================
@@ -176,7 +180,7 @@ final class TournamentBrandingRepository
 
                 $this->pdo->commit();
 
-                return false;
+                return $generalChanged;
             }
 
 

@@ -21,6 +21,25 @@ function post_string(string $key): string
     return is_string($value) ? $value : '';
 }
 
+function post_body_too_large(): bool
+{
+    $contentLength = (string) ($_SERVER['CONTENT_LENGTH'] ?? '');
+    $limit = trim((string) ini_get('post_max_size'));
+    if (!ctype_digit($contentLength) || preg_match('/\A([0-9]+)([KMG]?)\z/i', $limit, $matches) !== 1) {
+        return false;
+    }
+
+    $multiplier = match (strtoupper($matches[2])) {
+        'K' => 1024,
+        'M' => 1024 ** 2,
+        'G' => 1024 ** 3,
+        default => 1,
+    };
+    $maxBytes = (float) $matches[1] * $multiplier;
+
+    return $maxBytes > 0 && (float) $contentLength > $maxBytes;
+}
+
 function csrf_token(): string
 {
     if (
