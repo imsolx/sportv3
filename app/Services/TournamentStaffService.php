@@ -28,6 +28,7 @@ final class TournamentStaffService
     private const MANAGEABLE_STATUSES = [
         'ACTIVE',
         'SUSPENDED',
+        'REMOVED',
     ];
 
     public function __construct(
@@ -150,14 +151,13 @@ final class TournamentStaffService
             $input['staff_id'] ?? null
         );
 
+        // ตรวจสอบสถานะต้นทางและปลายทาง
         $expectedStatus = $this->validateStatus(
             $input['expected_status'] ?? null
         );
 
-        // อนุญาตให้ถอนสมาชิกผ่านสถานะปลายทาง
         $targetStatus = $this->validateStatus(
-            $input['target_status'] ?? null,
-            true
+            $input['target_status'] ?? null
         );
 
         return $this->staff->updateStaffStatus(
@@ -333,22 +333,15 @@ final class TournamentStaffService
     // ==========================================
 
     private function validateStatus(
-        mixed $value,
-        bool $allowRemoved = false
+        mixed $value
     ): string {
 
-        // อนุญาต REMOVED เฉพาะสถานะปลายทาง
-        $allowedStatuses = self::MANAGEABLE_STATUSES;
-
-        if ($allowRemoved) {
-            $allowedStatuses[] = 'REMOVED';
-        }
-
+        // ตรวจสอบว่าสถานะอยู่ในรายการที่ระบบรองรับ
         if (
             !is_string($value)
             || !in_array(
                 $value,
-                $allowedStatuses,
+                self::MANAGEABLE_STATUSES,
                 true
             )
         ) {

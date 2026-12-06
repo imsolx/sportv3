@@ -387,7 +387,7 @@ final class TournamentStaffRepository
 
 
     // ==========================================
-    // 4. ระงับและเปิดใช้งานสมาชิก
+    // 4. ระงับ เปิดใช้งาน ถอน และคืนสมาชิก
     // ==========================================
 
     public function updateStaffStatus(
@@ -435,7 +435,16 @@ final class TournamentStaffRepository
                     );
                 }
 
-                if (!in_array(
+                // สมาชิกที่ถูกถอนสามารถคืนเป็น ACTIVE เท่านั้น
+                if ($current === 'REMOVED') {
+
+                    if ($targetStatus !== 'ACTIVE') {
+                        throw new DomainException(
+                            'สมาชิกที่ถูกถอนสามารถคืนสถานะเป็นใช้งานได้เท่านั้น',
+                            409
+                        );
+                    }
+                } elseif (!in_array(
                     $current,
                     ['ACTIVE', 'SUSPENDED'],
                     true
@@ -446,6 +455,7 @@ final class TournamentStaffRepository
                     );
                 }
 
+                // ไม่แก้ไขฐานข้อมูลหากสถานะไม่เปลี่ยนแปลง
                 if ($current === $targetStatus) {
                     return false;
                 }

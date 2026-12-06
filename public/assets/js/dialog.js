@@ -204,6 +204,15 @@
             confirmDetail.hidden = !detail;
         }
 
+        // เชื่อมข้อความอธิบายกับ Dialog สำหรับ Screen Reader
+        const descriptionIds = [confirmMessage.id];
+
+        if (detail && confirmDetail?.id) {
+            descriptionIds.push(confirmDetail.id);
+        }
+
+        confirmDialog.setAttribute("aria-describedby", descriptionIds.join(" "));
+
         confirmButton.textContent = form.dataset.confirmLabel || "ยืนยัน";
 
         confirmButton.dataset.tone = allowedTones.includes(tone) ? tone : "primary";

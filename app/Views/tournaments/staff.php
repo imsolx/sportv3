@@ -352,14 +352,22 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                             $accountActive = $member['user_status'] === 'ACTIVE';
                             $isActive = $memberStatus === 'ACTIVE';
                             $isSuspended = $memberStatus === 'SUSPENDED';
-                            // กำหนดคำสั่งที่สมาชิกแต่ละสถานะสามารถดำเนินการได้
+                            $isRemoved = $memberStatus === 'REMOVED';
+
+                            // กำหนดคำสั่งตามสถานะสมาชิก
                             $editable = $canManageRows && isset($roles[$memberRole]);
-                            $canChangeRole = $editable && $isActive && $accountActive && count($roles) > 1;
+
+                            $canChangeRole = $editable && $isActive
+                                && $accountActive && count($roles) > 1;
+
                             $canSuspend = $editable && $isActive;
+
                             $canEnable = $editable && $isSuspended && $accountActive;
 
-                            // อนุญาตให้ถอนเฉพาะสมาชิก ACTIVE หรือ SUSPENDED
                             $canRemove = $editable && ($isActive || $isSuspended);
+
+                            // คืนเฉพาะสมาชิกที่ถูกถอนและบัญชียังพร้อมใช้งาน
+                            $canRestore = $editable && $isRemoved && $accountActive;
                             ?>
                             <tr data-staff-id="<?= e($memberId) ?>">
                                 <th scope="row"
@@ -403,7 +411,13 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                     <td class="sticky right-0 z-10
                                         bg-surface px-2 py-3
                                         align-middle text-center">
-                                        <?php if ($canChangeRole || $canSuspend || $canEnable || $canRemove): ?>
+                                        <?php if (
+                                            $canChangeRole
+                                            || $canSuspend
+                                            || $canEnable
+                                            || $canRemove
+                                            || $canRestore
+                                        ): ?>
 
 
                                             <!-- ปุ่มจัดการสมาชิกแบบ Ellipsis -->
@@ -470,6 +484,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                     $canSuspend,
                                                     $canEnable,
                                                     $canRemove,
+                                                    $canRestore,
                                                     $formUrl,
                                                     $csrf,
                                                     $actionClass
@@ -568,29 +583,43 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                     <?php endif; ?>
 
 
-                                                    <!-- ระงับหรือเปิดใช้งานสมาชิก -->
-                                                    <?php if ($canSuspend || $canEnable): ?>
+                                                    <!-- ระงับ เปิดใช้งาน หรือคืนสมาชิก -->
+                                                    <?php if ($canSuspend || $canEnable || $canRestore): ?>
 
-                                                        <form
-                                                            action="<?= e($formUrl) ?>"
-                                                            method="post"
+                                                            <?php
 
-                                                            data-confirm-title="<?= $canSuspend
-                                                                                    ? 'ระงับสมาชิก'
-                                                                                    : 'เปิดใช้งานสมาชิก' ?>"
+                                                            $statusActionTitle = match (true) {
+                                                                $canSuspend => 'ระงับสมาชิก',
+                                                                $canRestore => 'คืนสมาชิก',
+                                                                default => 'เปิดใช้งานสมาชิก',
+                                                            };
 
-                                                            data-confirm-message="<?= e($memberName) ?>"
-                                                            data-confirm-detail="<?= $canSuspend
-                                                                                        ? 'สมาชิกจะเข้าโครงการไม่ได้ชั่วคราว'
-                                                                                        : 'สมาชิกจะเข้าโครงการได้อีกครั้ง' ?>"
+                                                            $statusActionDetail = match (true) {
+                                                                $canSuspend => 'สมาชิกจะเข้าโครงการไม่ได้ชั่วคราว',
+                                                                $canRestore => 'สมาชิกจะกลับเข้าสู่โครงการด้วยบทบาทเดิม',
+                                                                default => 'สมาชิกจะเข้าโครงการได้อีกครั้ง',
+                                                            };
 
-                                                            data-confirm-label="<?= $canSuspend
-                                                                                    ? 'ระงับสมาชิก'
-                                                                                    : 'เปิดใช้งาน' ?>"
+                                                            $statusActionLabel = match (true) {
+                                                                $canSuspend => 'ระงับสมาชิก',
+                                                                $canRestore => 'คืนสมาชิก',
+                                                                default => 'เปิดใช้งาน',
+                                                            };
 
-                                                            data-confirm-tone="<?= $canSuspend
-                                                                                    ? 'warning'
-                                                                                    : 'primary' ?>">
+                                                            ?>
+
+                                                            <form
+                                                                action="<?= e($formUrl) ?>"
+                                                                method="post"
+
+                                                                data-confirm-title="<?= e($statusActionTitle) ?>"
+                                                                data-confirm-message="<?= e($memberName) ?>"
+                                                                data-confirm-detail="<?= e($statusActionDetail) ?>"
+                                                                data-confirm-label="<?= e($statusActionLabel) ?>"
+
+                                                                data-confirm-tone="<?= $canSuspend
+                                                                    ? 'warning'
+                                                                    : 'primary' ?>">
 
                                                             <input type="hidden" name="csrf_token"
                                                                 value="<?= e($csrf) ?>">
@@ -638,9 +667,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                                 </svg>
 
                                                                 <span class="flex-1">
-                                                                    <?= $canSuspend
-                                                                        ? 'ระงับสมาชิก'
-                                                                        : 'เปิดใช้งานสมาชิก' ?>
+                                                                    <?= e($statusActionTitle) ?>
                                                                 </span>
 
                                                                 <svg width="16" height="16"
@@ -677,10 +704,10 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
                                                                 data-confirm-label="ถอนสมาชิก"
 
-                                                                data-confirm-tone="danger"
+                                                                data-confirm-tone="danger">
 
                                                                 <input type="hidden" name="csrf_token"
-                                                                value="<?= e($csrf) ?>">
+                                                                    value="<?= e($csrf) ?>">
 
                                                                 <input type="hidden" name="staff_id"
                                                                     value="<?= e($memberId) ?>">

@@ -207,6 +207,14 @@ final class TournamentStaffController
                     return 'ไม่มีข้อมูลที่เปลี่ยนแปลง';
                 }
 
+                // แยกข้อความสำหรับการคืนสมาชิกที่ถูกถอน
+                if (
+                    $input['expected_status'] === 'REMOVED'
+                    && $input['target_status'] === 'ACTIVE'
+                ) {
+                    return 'คืนสมาชิกเข้าสู่โครงการสำเร็จ';
+                }
+
                 // แสดงข้อความตามสถานะปลายทาง
                 return match ($input['target_status']) {
 
