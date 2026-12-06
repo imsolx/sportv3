@@ -1,0 +1,835 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * หน้าที่: แสดงหน้าจัดการทัวร์นาเมนท์
+ *
+ * การทำงาน:
+ * - แสดงข้อมูลทั่วไปและกำหนดการ
+ * - รองรับ View Mode และ Edit Mode
+ * - แสดง Validation Error และ Revision Conflict
+ * - ส่งข้อมูลพร้อม CSRF Token และ Revision
+ *
+ * @var array $data
+ */
+
+if (!defined('BASE_PATH')) {
+    http_response_code(404);
+    exit;
+}
+
+
+// ==========================================
+// 1. เตรียมข้อมูลสำหรับ View
+// ==========================================
+
+$tournament = $data['tournament'] ?? null;
+
+$form = $data['form'] ?? [];
+
+$error = (string) ($data['error'] ?? '');
+
+$notice = (string) ($data['notice'] ?? '');
+
+$canEdit = ($data['can_edit'] ?? false) === true;
+
+$conflict = ($data['conflict'] ?? false) === true;
+
+$httpStatus = (int) ($data['http_status'] ?? 200);
+
+$hasTournament = is_array($tournament);
+
+$tournamentId = $hasTournament
+    ? (string) $tournament['tournament_id']
+    : '';
+
+$managementUrl =
+    'tournament-management.php?tournament_id='
+    . rawurlencode($tournamentId);
+
+$editUrl = $managementUrl . '&edit=1';
+
+$revision = (string) ($form['general_revision'] ?? '');
+
+$revisionValid =
+    preg_match(
+        '/\A[1-9][0-9]{0,19}\z/',
+        $revision
+    ) === 1
+    && (
+        strlen($revision) < 20
+        || strcmp(
+            $revision,
+            '18446744073709551615'
+        ) <= 0
+    );
+
+// เปิดโหมดแก้ไขเมื่อได้รับ edit=1
+// หรือเมื่อฟอร์มมี Validation Error
+$isEditing =
+    $hasTournament
+    && $canEdit
+    && !$conflict
+    && $revisionValid
+    && (
+        ($_GET['edit'] ?? '') === '1'
+        || $httpStatus === 422
+    );
+
+
+// ==========================================
+// 2. ฟังก์ชันช่วยแสดงข้อมูล
+// ==========================================
+
+$formValue = static function (
+    string $field
+) use ($form): string {
+
+    $value = $form[$field] ?? '';
+
+    return is_string($value) ? $value : '';
+};
+
+$displayValue = static function (
+    mixed $value
+): string {
+
+    $text = (string) ($value ?? '');
+
+    return trim($text) !== ''
+        ? $text
+        : '—';
+};
+
+$generalFields = [
+
+    [
+        'name' => 'name',
+        'label' => 'ชื่อทัวร์นาเมนท์',
+        'max' => 255,
+        'required' => true,
+        'class' => 'sm:col-span-2',
+    ],
+
+    [
+        'name' => 'short_name',
+        'label' => 'ชื่อย่อ',
+        'max' => 40,
+        'required' => false,
+        'class' => '',
+    ],
+
+    [
+        'name' => 'organizer_name',
+        'label' => 'หน่วยงานผู้จัด',
+        'max' => 255,
+        'required' => false,
+        'class' => '',
+    ],
+
+];
+
+$dateFields = [
+
+    'starts_on' => 'วันเริ่มต้น',
+
+    'ends_on' => 'วันสิ้นสุด',
+
+];
+
+$inputClass =
+    'block min-h-control w-full min-w-0 '
+    . 'rounded-control border border-border '
+    . 'bg-surface px-3 py-2 '
+    . 'text-menu text-foreground '
+    . 'placeholder:text-muted '
+    . 'focus:border-primary '
+    . 'focus:outline-none focus:ring-2 '
+    . 'focus:ring-primary/20';
+
+$labelClass =
+    'block text-menu font-medium text-foreground';
+
+$primaryButtonClass =
+    'inline-flex min-h-control items-center '
+    . 'justify-center gap-2 rounded-control '
+    . 'bg-primary px-4 py-2 text-menu '
+    . 'font-medium text-white '
+    . 'hover:bg-primary-hover '
+    . 'focus-visible:outline-2 '
+    . 'focus-visible:outline-offset-2 '
+    . 'focus-visible:outline-primary';
+
+$secondaryButtonClass =
+    'inline-flex min-h-control items-center '
+    . 'justify-center gap-2 rounded-control '
+    . 'border border-border bg-surface '
+    . 'px-4 py-2 text-menu font-medium '
+    . 'text-foreground hover:bg-background '
+    . 'focus-visible:outline-2 '
+    . 'focus-visible:outline-offset-2 '
+    . 'focus-visible:outline-primary';
+
+?>
+
+<div class="w-full min-w-0 max-w-3xl space-y-4">
+
+    <!-- ====================================
+         3. Page Heading
+         ==================================== -->
+
+    <header>
+
+        <h1 class="text-page-title font-semibold
+                   text-foreground">
+
+            จัดการทัวร์นาเมนท์
+
+        </h1>
+
+        <p class="mt-1 text-menu text-muted">
+
+            จัดการข้อมูลและการตั้งค่าของโครงการ
+
+        </p>
+
+    </header>
+
+
+    <!-- ====================================
+         4. Success Notice
+         ==================================== -->
+
+    <?php if ($notice !== ''): ?>
+
+        <div
+            role="status"
+            class="flex items-start gap-3
+                   rounded-control border
+                   border-success/20
+                   bg-success-soft p-3
+                   text-menu text-success">
+
+            <i class="fa-solid fa-circle-check mt-0.5"
+                aria-hidden="true"></i>
+
+            <p class="min-w-0 break-words">
+
+                <?= e($notice) ?>
+
+            </p>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- ====================================
+         5. Error / Conflict Notice
+         ==================================== -->
+
+    <?php if ($error !== ''): ?>
+
+        <div
+            role="alert"
+            class="rounded-control border p-4
+                   <?= $conflict
+                        ? 'border-warning/20 bg-warning-soft text-warning'
+                        : 'border-danger/20 bg-danger-soft text-danger' ?>">
+
+            <div class="flex items-start gap-3">
+
+                <i class="fa-solid
+                          fa-circle-exclamation mt-1"
+                    aria-hidden="true"></i>
+
+                <div class="min-w-0 flex-1">
+
+                    <p class="text-menu font-medium">
+
+                        <?= e($error) ?>
+
+                    </p>
+
+                    <?php if ($conflict): ?>
+
+                        <p class="mt-1 text-caption">
+
+                            ข้อมูลที่คุณส่งมายังไม่ได้รับการบันทึก
+
+                        </p>
+
+                    <?php endif; ?>
+
+                </div>
+
+            </div>
+
+            <?php if (
+                $hasTournament
+                && !$canEdit
+            ): ?>
+
+                <div class="mt-3 flex justify-end">
+
+                    <a
+                        href="<?= e($managementUrl) ?>"
+                        class="<?= e($secondaryButtonClass) ?>">
+
+                        <i class="fa-solid fa-rotate-right"
+                            aria-hidden="true"></i>
+
+                        โหลดข้อมูลล่าสุด
+
+                    </a>
+
+                </div>
+
+            <?php endif; ?>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- ====================================
+         6. Access Denied
+         ==================================== -->
+
+    <?php if (!$hasTournament): ?>
+
+        <a
+            href="tournaments.php"
+            class="<?= e($secondaryButtonClass) ?>">
+
+            <i class="fa-solid fa-arrow-left"
+                aria-hidden="true"></i>
+
+            กลับหน้ารายการโครงการ
+
+        </a>
+
+        <?php return; ?>
+
+    <?php endif; ?>
+
+
+    <!-- Revision หายหรือไม่ถูกต้อง -->
+
+    <?php if ($canEdit && !$revisionValid): ?>
+
+        <div
+            role="alert"
+            class="rounded-control border
+                   border-warning/20
+                   bg-warning-soft p-4
+                   text-menu text-warning">
+
+            <p>
+
+                ไม่สามารถระบุเวอร์ชันของข้อมูลได้
+                กรุณาโหลดข้อมูลใหม่
+
+            </p>
+
+            <a
+                href="<?= e($managementUrl) ?>"
+                class="mt-2 inline-flex font-medium
+                       underline">
+
+                โหลดข้อมูลล่าสุด
+
+            </a>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- ====================================
+         7. General Information Card
+         ==================================== -->
+
+    <section
+        class="min-w-0 rounded-card
+           border border-border
+           bg-surface p-4 sm:p-5">
+
+        <div class="flex flex-wrap items-center
+                    justify-between gap-3">
+
+            <h2 class="flex items-center gap-2
+                       text-section-title
+                       font-semibold text-foreground">
+
+                <i class="fa-solid fa-clipboard-list
+                          text-icon-md"
+                    aria-hidden="true"></i>
+
+                ข้อมูลทั่วไป
+
+            </h2>
+
+            <?php if (
+                $canEdit
+                && !$isEditing
+                && $revisionValid
+                && !$conflict
+            ): ?>
+
+                <a
+                    href="<?= e($editUrl) ?>"
+                    class="<?= e($secondaryButtonClass) ?>">
+
+                    <i class="fa-solid fa-pen"
+                        aria-hidden="true"></i>
+
+                    แก้ไขข้อมูล
+
+                </a>
+
+            <?php endif; ?>
+
+        </div>
+
+        <?php if (
+            !$canEdit
+            && !$conflict
+            && $error === ''
+        ): ?>
+
+            <p class="mt-3 text-caption text-muted">
+
+                ขณะนี้สามารถดูข้อมูลได้เท่านั้น
+                การแก้ไขรองรับเฉพาะโครงการฉบับร่าง
+
+            </p>
+
+        <?php endif; ?>
+
+
+        <!-- =================================
+             8. Edit Mode
+             ================================= -->
+
+        <?php if ($isEditing): ?>
+
+            <form
+                id="tournament-management-form"
+                method="POST"
+                action="<?= e($editUrl) ?>"
+                class="mt-5 min-w-0 space-y-5">
+
+                <!-- CSRF และ Optimistic Locking -->
+
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= e(csrf_token()) ?>">
+
+                <input
+                    type="hidden"
+                    name="general_revision"
+                    value="<?= e($revision) ?>">
+
+                <!-- General Information -->
+
+                <div class="grid min-w-0
+                            grid-cols-1 gap-4
+                            sm:grid-cols-2">
+
+                    <?php foreach (
+                        $generalFields as $field
+                    ): ?>
+
+                        <div class="min-w-0 <?= e(
+                                                $field['class']
+                                            ) ?>">
+
+                            <label
+                                for="management-<?= e(
+                                                    $field['name']
+                                                ) ?>"
+                                class="<?= e($labelClass) ?>">
+
+                                <?= e($field['label']) ?>
+
+                                <?php if ($field['required']): ?>
+
+                                    <span class="text-danger">
+                                        *
+                                    </span>
+
+                                <?php endif; ?>
+
+                            </label>
+
+                            <input
+                                type="text"
+
+                                id="management-<?= e(
+                                                    $field['name']
+                                                ) ?>"
+
+                                name="<?= e(
+                                            $field['name']
+                                        ) ?>"
+
+                                value="<?= e(
+                                            $formValue($field['name'])
+                                        ) ?>"
+
+                                maxlength="<?= (int) $field['max'] ?>"
+
+                                class="mt-2 <?= e($inputClass) ?>"
+
+                                <?= $field['required']
+                                    ? 'required'
+                                    : '' ?>>
+
+                        </div>
+
+                    <?php endforeach; ?>
+
+                </div>
+
+                <!-- Description -->
+
+                <div>
+
+                    <label
+                        for="management-description"
+                        class="<?= e($labelClass) ?>">
+
+                        รายละเอียดทัวร์นาเมนท์
+
+                    </label>
+
+                    <textarea
+                        id="management-description"
+                        name="description"
+                        rows="4"
+                        maxlength="5000"
+                        class="mt-2 resize-y <?= e(
+                                                    $inputClass
+                                                ) ?>"><?= e(
+                                                            $formValue('description')
+                                                        ) ?></textarea>
+
+                </div>
+
+
+                <!-- Schedule & Location -->
+
+                <div class="border-t border-border pt-5">
+
+                    <h3 class="flex items-center gap-2
+                               text-section-title
+                               font-semibold">
+
+                        <i class="fa-solid fa-calendar-days
+                                  text-icon-md"
+                            aria-hidden="true"></i>
+
+                        กำหนดการและสถานที่
+
+                    </h3>
+
+                    <div class="mt-4 grid min-w-0
+                                grid-cols-1 gap-4
+                                sm:grid-cols-2">
+
+                        <?php foreach (
+                            $dateFields as $field => $label
+                        ): ?>
+
+                            <div class="min-w-0">
+
+                                <label
+                                    for="management-<?= e($field) ?>"
+                                    class="<?= e($labelClass) ?>">
+
+                                    <?= e($label) ?>
+
+                                </label>
+
+                                <input
+                                    type="date"
+                                    id="management-<?= e($field) ?>"
+                                    name="<?= e($field) ?>"
+                                    value="<?= e($formValue($field)) ?>"
+                                    min="1000-01-01"
+                                    max="9999-12-31"
+                                    class="mt-2 <?= e($inputClass) ?>">
+
+                            </div>
+
+                        <?php endforeach; ?>
+
+                        <div class="min-w-0 sm:col-span-2">
+
+                            <label
+                                for="management-location"
+                                class="<?= e($labelClass) ?>">
+
+                                สถานที่จัดการแข่งขัน
+
+                            </label>
+
+                            <input
+                                type="text"
+                                id="management-location"
+                                name="location_text"
+                                maxlength="255"
+                                value="<?= e(
+                                            $formValue('location_text')
+                                        ) ?>"
+                                class="mt-2 <?= e($inputClass) ?>">
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- Form Actions -->
+
+                <div class="flex flex-wrap
+                            items-center justify-end
+                            gap-3 border-t
+                            border-border pt-4">
+
+                    <a
+                        href="<?= e($managementUrl) ?>"
+                        class="<?= e($secondaryButtonClass) ?>">
+
+                        ยกเลิก
+
+                    </a>
+
+                    <button
+                        type="submit"
+                        class="<?= e($primaryButtonClass) ?>">
+
+                        <i class="fa-solid fa-check"
+                            aria-hidden="true"></i>
+
+                        บันทึกข้อมูล
+
+                    </button>
+
+                </div>
+
+            </form>
+
+
+            <!-- =================================
+             9. View Mode
+             ================================= -->
+
+        <?php else: ?>
+
+            <dl class="mt-4 flex min-w-0
+           flex-col gap-3">
+
+                <!-- General Information -->
+
+                <?php foreach ($generalFields as $field): ?>
+
+                    <div class="min-w-0">
+
+                        <dt class="text-caption
+                       leading-tight text-muted">
+
+                            <?= e($field['label']) ?>
+
+                        </dt>
+
+                        <dd class="mt-0.5 break-words
+                       text-menu font-medium
+                       leading-5 text-foreground">
+
+                            <?= e($displayValue(
+                                $tournament[$field['name']]
+                                    ?? null
+                            )) ?>
+
+                        </dd>
+
+                    </div>
+
+                <?php endforeach; ?>
+
+
+                <!-- Tournament Description -->
+
+                <div class="min-w-0">
+
+                    <dt class="text-caption
+                   leading-tight text-muted">
+
+                        รายละเอียดทัวร์นาเมนท์
+
+                    </dt>
+
+                    <dd class="mt-0.5 whitespace-pre-wrap
+                   break-words text-menu
+                   leading-5 text-foreground"><?= e(
+                                                    $displayValue(
+                                                        $tournament['description'] ?? null
+                                                    )
+                                                ) ?></dd>
+
+                </div>
+
+            </dl>
+
+
+            <!-- Schedule & Location -->
+
+            <div class="mt-4 border-t
+            border-border pt-4">
+
+                <h3 class="flex items-center gap-2
+               text-section-title
+               font-semibold leading-tight">
+
+                    <i class="fa-solid fa-calendar-days
+                  text-icon-md"
+                        aria-hidden="true"></i>
+
+                    กำหนดการและสถานที่
+
+                </h3>
+
+                <dl class="mt-3 flex min-w-0
+               flex-col gap-3">
+
+                    <!-- Date Group -->
+
+                    <div class="flex flex-wrap
+                    items-start
+                    gap-x-8 gap-y-3">
+
+                        <?php foreach (
+                            $dateFields as $field => $label
+                        ): ?>
+
+                            <div class="min-w-28">
+
+                                <dt class="text-caption
+                               leading-tight text-muted">
+
+                                    <?= e($label) ?>
+
+                                </dt>
+
+                                <dd class="mt-0.5 text-menu
+                               font-medium leading-5
+                               text-foreground">
+
+                                    <?= e($displayValue(
+                                        $tournament[$field] ?? null
+                                    )) ?>
+
+                                </dd>
+
+                            </div>
+
+                        <?php endforeach; ?>
+
+                    </div>
+
+
+                    <!-- Location -->
+
+                    <div class="min-w-0">
+
+                        <dt class="text-caption
+                       leading-tight text-muted">
+
+                            สถานที่จัดการแข่งขัน
+
+                        </dt>
+
+                        <dd class="mt-0.5 break-words
+                       text-menu leading-5
+                       text-foreground">
+
+                            <?= e($displayValue(
+                                $tournament['location_text']
+                                    ?? null
+                            )) ?>
+
+                        </dd>
+
+                    </div>
+
+                </dl>
+
+            </div>
+
+
+        <?php endif; ?>
+
+    </section>
+
+
+    <!-- ====================================
+         10. Preserve Conflicting Form Values
+         ==================================== -->
+
+    <?php if ($conflict && $form !== []): ?>
+
+        <details class="rounded-card border
+                        border-border bg-surface p-4">
+
+            <summary class="cursor-pointer
+                            text-menu font-medium">
+
+                ดูข้อมูลที่ยังไม่ได้บันทึก
+
+            </summary>
+
+            <dl class="mt-4 grid min-w-0
+                       grid-cols-1 gap-4
+                       sm:grid-cols-2">
+
+                <?php foreach (
+                    [
+                        'name' => 'ชื่อทัวร์นาเมนท์',
+                        'short_name' => 'ชื่อย่อ',
+                        'organizer_name' => 'หน่วยงานผู้จัด',
+                        'description' => 'รายละเอียด',
+                        'starts_on' => 'วันเริ่มต้น',
+                        'ends_on' => 'วันสิ้นสุด',
+                        'location_text' => 'สถานที่',
+                    ] as $field => $label
+                ): ?>
+
+                    <div class="min-w-0">
+
+                        <dt class="text-caption text-muted">
+
+                            <?= e($label) ?>
+
+                        </dt>
+
+                        <dd class="mt-1 whitespace-pre-wrap
+                                   break-words text-menu"><?= e(
+                                                                $displayValue($formValue($field))
+                                                            ) ?></dd>
+
+                    </div>
+
+                <?php endforeach; ?>
+
+            </dl>
+
+        </details>
+
+    <?php endif; ?>
+
+</div>

@@ -1,10 +1,12 @@
 /*
- * หน้าที่: กำหนดมาตรฐานหน้าตากลางของระบบ Sport V3
- * การทำงาน: นำเข้า Tailwind CSS และกำหนด Design Tokens
- * สำหรับฟอนต์ สี ขนาดตัวอักษร และมุมโค้ง
+ * หน้าที่: กำหนดมาตรฐาน Design System ของ Sport V3
+ * การทำงาน:
+ * - ควบคุมความกว้างและระยะห่างของ Layout
+ * - กำหนด Typography และ Visual Hierarchy
+ * - กำหนดสีของข้อความ เมนู และไอคอน
+ * - กำหนดสถานะการโต้ตอบขององค์ประกอบ
  */
 
-/* Import Tailwind CSS และฟอนต์ในโปรเจกต์ */
 @import "tailwindcss";
 @import "./prompt.css";
 
@@ -12,32 +14,109 @@
 @source "../public";
 @source "../app";
 
-/* Design System */
+/* ========================================
+   GLOBAL DESIGN TOKENS
+======================================== */
+
 @theme static {
-    /* Typography */
+    /* ------------------------------------
+       1. Layout System
+    ------------------------------------ */
+
+    --container-app: 90rem;
+    --container-content: 64rem;
+    --container-auth: 26.25rem;
+
+    --spacing-sidebar: 16rem;
+    --spacing-sidebar-collapsed: 4.5rem;
+
+    --spacing-page-mobile: 1rem;
+    --spacing-page-tablet: 1.5rem;
+    --spacing-page-desktop: 2rem;
+
+    --spacing-section: 1.5rem;
+    --spacing-card: 1.5rem;
+
+    /* ------------------------------------
+       2. Typography
+    ------------------------------------ */
+
     --font-sans: "Prompt", "Tahoma", sans-serif;
 
     --text-page-title: 1.75rem;
     --text-section-title: 1.25rem;
     --text-card-title: 1rem;
+
     --text-body: 0.875rem;
+    --text-menu: 0.875rem;
     --text-caption: 0.75rem;
 
-    /* Primary Colors */
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+
+    /* ------------------------------------
+       3. Icon System
+    ------------------------------------ */
+
+    --text-icon-sm: 1rem;
+    --text-icon-md: 1.25rem;
+    --text-icon-lg: 1.5rem;
+
+    --spacing-icon-sm: 1rem;
+    --spacing-icon-md: 1.25rem;
+    --spacing-icon-lg: 1.5rem;
+
+    --spacing-control: 2.75rem;
+
+    /* ------------------------------------
+       4. Primary Colors
+    ------------------------------------ */
+
     --color-primary: #2563eb;
     --color-primary-hover: #1d4ed8;
     --color-primary-soft: #eff6ff;
 
-    /* Background & Surface */
+    /* ------------------------------------
+       5. Background & Surface
+    ------------------------------------ */
+
     --color-background: #f8fafc;
     --color-surface: #ffffff;
     --color-border: #e2e8f0;
 
-    /* Text Colors */
-    --color-foreground: #0f172a;
-    --color-muted: #64748b;
+    /* ------------------------------------
+       6. Text Hierarchy
+    ------------------------------------ */
 
-    /* Feedback Colors */
+    --color-foreground: #0f172a;
+    --color-body: #334155;
+    --color-muted: #64748b;
+    --color-disabled: #94a3b8;
+
+    /* ------------------------------------
+       7. Navigation System
+    ------------------------------------ */
+
+    --color-nav-background: #f8fafc;
+
+    --color-nav-text: #334155;
+    --color-nav-icon: #334155;
+
+    --color-nav-hover: #f1f5f9;
+    --color-nav-hover-text: #0f172a;
+
+    --color-nav-active: #dbeafe;
+    --color-nav-active-text: #1d4ed8;
+
+    --color-nav-disabled: #64748b;
+    --color-nav-disabled-icon: #94a3b8;
+
+    /* ------------------------------------
+       8. Feedback Colors
+    ------------------------------------ */
+
     --color-success: #15803d;
     --color-success-soft: #f0fdf4;
 
@@ -50,15 +129,22 @@
     --color-info: #1d4ed8;
     --color-info-soft: #eff6ff;
 
-    /* Border Radius */
+    /* ------------------------------------
+       9. Border Radius
+    ------------------------------------ */
+
     --radius-control: 0.5rem;
     --radius-card: 0.75rem;
     --radius-panel: 1rem;
 }
 
-/* รูปแบบตัวอักษรพื้นฐาน */
+/* ========================================
+   BASE STYLES
+======================================== */
+
 @layer base {
     body {
         font-family: var(--font-sans);
+        color: var(--color-foreground);
     }
 }

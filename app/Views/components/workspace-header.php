@@ -1,9 +1,11 @@
 <?php
 
 /**
- * หน้าที่: แสดงแถบเมนูด้านบนของ Workspace
- * การทำงาน: แสดงชื่อระบบ ข้อมูลบัญชี และเมนูออกจากระบบ
- * รองรับ Responsive Layout และ Keyboard Navigation
+ * หน้าที่: แสดง Header สำหรับหน้า Workspace
+ * การทำงาน:
+ * - ใช้ Full-bleed Background
+ * - จำกัดความกว้างด้วย Design Token กลาง
+ * - แสดงข้อมูลบัญชีและเมนูออกจากระบบ
  *
  * @var array $data
  */
@@ -30,50 +32,69 @@ if ($displayName === '') {
 
 ?>
 
-<header class="relative z-20 border-b border-border bg-surface">
+<header class="relative z-30 w-full shrink-0
+               border-b border-border bg-white">
 
-    <div class="mx-auto flex min-h-18 max-w-7xl
-                items-center justify-between gap-4
-                px-4 sm:px-6 lg:px-8">
+    <!-- Header Content: ใช้มาตรฐานความกว้างกลาง -->
+    <div class="mx-auto flex min-h-16
+                w-full max-w-app
+                items-center justify-between
+                gap-4 px-4 py-3
+                sm:px-6 lg:px-8">
 
-        <!-- ชื่อและสัญลักษณ์ของระบบ -->
+        <!-- System Branding -->
         <a
             href="tournaments.php"
-            class="flex min-w-0 items-center gap-3
-                   rounded-control
+
+            class="flex min-w-0 items-center
+                   gap-3 rounded-control
                    focus-visible:outline-2
                    focus-visible:outline-offset-2
                    focus-visible:outline-primary">
 
-            <div class="flex size-10 shrink-0 items-center
-                        justify-center rounded-control
-                        bg-primary text-white">
+            <!-- System Logo -->
+            <div class="flex size-10 shrink-0
+                        items-center justify-center
+                        rounded-control bg-primary
+                        text-white">
 
                 <i class="fa-solid fa-trophy"
                     aria-hidden="true"></i>
 
             </div>
 
+            <!-- System Name -->
             <div class="min-w-0">
 
-                <p class="truncate text-card-title font-semibold">
+                <p class="truncate text-card-title
+                          font-semibold text-foreground">
+
                     Sport V3
+
                 </p>
 
                 <p class="text-caption text-muted">
+
                     Workspace
+
                 </p>
 
             </div>
 
         </a>
 
-        <!-- เมนูบัญชีผู้ใช้ -->
-        <details class="group relative shrink-0">
+        <!-- Account Dropdown -->
+        <details
+            id="workspace-account"
+            data-account-dropdown
+
+            class="group relative shrink-0">
 
             <summary
+                aria-label="เมนูบัญชีผู้ใช้"
+
                 class="flex min-h-11 cursor-pointer
-                       list-none items-center gap-2
+                       list-none items-center gap-3
                        rounded-control px-2 py-1
                        transition-colors
                        hover:bg-background
@@ -81,8 +102,8 @@ if ($displayName === '') {
                        focus-visible:outline-primary
                        [&::-webkit-details-marker]:hidden">
 
-                <!-- Avatar เริ่มต้น -->
-                <div class="flex size-9 shrink-0
+                <!-- User Avatar -->
+                <div class="flex size-10 shrink-0
                             items-center justify-center
                             rounded-full bg-primary-soft
                             text-primary">
@@ -92,36 +113,43 @@ if ($displayName === '') {
 
                 </div>
 
-                <span class="hidden max-w-40 truncate
-                             text-body font-medium sm:block">
+                <!-- Account Name -->
+                <span
+                    class="hidden max-w-40 truncate
+                           text-body font-medium
+                           sm:block lg:max-w-56"
+
+                    title="<?= e($displayName) ?>">
 
                     <?= e($displayName) ?>
 
-                </span>
-
-                <span class="text-body sm:hidden">
-                    บัญชี
                 </span>
 
                 <i class="fa-solid fa-chevron-down
                           text-caption text-muted
                           transition-transform
                           group-open:rotate-180"
+
                     aria-hidden="true"></i>
 
             </summary>
 
-            <!-- Account Dropdown -->
-            <div class="absolute right-0 top-full mt-2 w-64
+            <!-- Dropdown Panel -->
+            <div class="absolute right-0 top-full
+                        mt-2 w-64
+                        max-w-[calc(100vw-2rem)]
                         overflow-hidden rounded-card
-                        border border-border bg-surface
-                        shadow-lg">
+                        border border-border
+                        bg-surface shadow-lg">
 
-                <!-- ข้อมูลบัญชี -->
-                <div class="border-b border-border p-4">
+                <!-- Account Information -->
+                <div class="p-4">
 
-                    <p class="break-words text-body font-medium">
+                    <p class="break-words text-body
+                              font-medium text-foreground">
+
                         <?= e($displayName) ?>
+
                     </p>
 
                     <?php if ($email !== ''): ?>
@@ -137,11 +165,11 @@ if ($displayName === '') {
 
                 </div>
 
-                <!-- ออกจากระบบผ่าน POST และ CSRF -->
+                <!-- Logout: POST พร้อม CSRF Protection -->
                 <form
                     method="post"
                     action="logout.php"
-                    class="p-2">
+                    class="border-t border-border p-2">
 
                     <input
                         type="hidden"
@@ -150,6 +178,7 @@ if ($displayName === '') {
 
                     <button
                         type="submit"
+
                         class="flex min-h-11 w-full
                                cursor-pointer items-center
                                gap-3 rounded-control
@@ -162,6 +191,7 @@ if ($displayName === '') {
 
                         <i class="fa-solid
                                   fa-right-from-bracket"
+
                             aria-hidden="true"></i>
 
                         <span>ออกจากระบบ</span>

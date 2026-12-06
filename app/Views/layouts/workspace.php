@@ -2,8 +2,10 @@
 
 /**
  * หน้าที่: กำหนดโครงสร้างหน้าจอกลางสำหรับ Workspace
- * การทำงาน: โหลด Local Font, Font Awesome และ Tailwind CSS
- * พร้อมจัดวาง Header, Main Content และ Footer
+ * การทำงาน:
+ * - Full-bleed Background และ Constrained Content
+ * - ใช้ Design Token กลางควบคุมความกว้าง
+ * - จัดวาง Header, Main Content และ Footer
  *
  * @var array $data
  * @var string $content
@@ -11,7 +13,6 @@
 
 declare(strict_types=1);
 
-// ป้องกันการเรียก Layout โดยไม่ผ่านระบบหลัก
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
@@ -19,7 +20,11 @@ if (!defined('BASE_PATH')) {
 
 // กำหนดเวอร์ชัน CSS เพื่อป้องกัน Cache เก่า
 $cssPath = BASE_PATH . '/public/assets/css/styles.css';
-$cssVersion = is_file($cssPath) ? filemtime($cssPath) : false;
+
+$cssVersion = is_file($cssPath)
+    ? filemtime($cssPath)
+    : false;
+
 $cssUrl = 'assets/css/styles.css';
 
 if ($cssVersion !== false) {
@@ -32,12 +37,18 @@ if ($cssVersion !== false) {
 <html lang="th">
 
 <head>
+
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title><?= e($data['title'] ?? 'Workspace') ?> — Sport V3</title>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0">
 
-    <!-- โหลด Local Font ล่วงหน้า -->
+    <title>
+        <?= e($data['title'] ?? 'Workspace') ?> — Sport V3
+    </title>
+
+    <!-- Local Font -->
     <link
         rel="preload"
         href="assets/fonts/prompt/prompt-thai-400.woff2"
@@ -45,19 +56,38 @@ if ($cssVersion !== false) {
         type="font/woff2"
         crossorigin>
 
-    <!-- Font Awesome CDN -->
+    <!-- Font Awesome -->
     <link
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
 
     <!-- Tailwind CSS พร้อม Cache Busting -->
-    <link rel="stylesheet" href="<?= e($cssUrl) ?>">
+    <link
+        rel="stylesheet"
+        href="<?= e($cssUrl) ?>">
 
 </head>
 
-<body class="flex min-h-dvh flex-col bg-white font-sans text-foreground antialiased">
+<body class="flex min-h-dvh w-full flex-col
+             bg-white font-sans
+             text-foreground antialiased">
 
-    <!-- แสดง Header เมื่อเปิดใช้งาน Workspace Header -->
+    <!-- Accessibility: ข้ามไปยังเนื้อหาหลัก -->
+    <a
+        href="#main-content"
+        class="sr-only z-50
+               focus:not-sr-only
+               focus:fixed focus:left-4 focus:top-4
+               focus:rounded-control
+               focus:bg-primary
+               focus:px-4 focus:py-3
+               focus:text-white">
+
+        ข้ามไปยังเนื้อหาหลัก
+
+    </a>
+
+    <!-- Workspace Header -->
     <?php if (!empty($data['workspace_header_enabled'])): ?>
 
         <?php
@@ -67,21 +97,31 @@ if ($cssVersion !== false) {
 
     <?php endif; ?>
 
-    <!-- พื้นที่แสดงเนื้อหาหลัก -->
+    <!-- Main Content -->
     <main
         id="main-content"
-        class="mx-auto w-full max-w-7xl flex-1
-               px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        tabindex="-1"
+
+        class="mx-auto w-full max-w-app
+               min-w-0 flex-1
+               px-4 py-6
+               sm:px-6 sm:py-8
+               lg:px-8">
 
         <?= $content ?>
 
     </main>
 
-    <!-- ส่วนท้ายของ Workspace -->
-    <footer class="border-t border-border bg-surface">
+    <!-- Footer: Full-width Background -->
+    <footer class="w-full shrink-0
+                   border-t border-border
+                   bg-surface">
 
-        <div class="mx-auto max-w-7xl px-4 py-4
-                    text-center text-caption text-muted
+        <!-- Footer Content -->
+        <div class="mx-auto w-full max-w-app
+                    px-4 py-4
+                    text-center text-caption
+                    text-muted
                     sm:px-6 lg:px-8">
 
             Sport V3 — ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา

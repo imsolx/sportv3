@@ -85,9 +85,15 @@ final class TournamentManagementService
             'location_text',
             'starts_on',
             'ends_on',
+            'general_revision',
         ];
 
         foreach ($fields as $field) {
+
+            // ตรวจสอบหมายเลขเวอร์ชันจากฟอร์ม
+            $expectedRevision = $this->validateRevision(
+                $input['general_revision']
+            );
 
             if (!array_key_exists($field, $input)) {
 
@@ -175,6 +181,7 @@ final class TournamentManagementService
         // 6. ส่งข้อมูลไปยัง Repository
         // ======================================
 
+
         return $this->management
             ->updateGeneralInformation(
 
@@ -195,6 +202,7 @@ final class TournamentManagementService
                 $startsOn,
 
                 $endsOn,
+
                 $expectedRevision
 
             );
@@ -427,6 +435,56 @@ final class TournamentManagementService
 
             throw new DomainException(
                 $label . 'ไม่ถูกต้อง',
+                422
+            );
+        }
+
+        return $value;
+    }
+
+
+    // ==========================================
+    // 11. ตรวจสอบหมายเลขเวอร์ชันข้อมูล
+    // ==========================================
+
+    private function validateRevision(
+        mixed $value
+    ): string {
+
+        // รับเฉพาะ String จาก HTTP Form
+        if (!is_string($value)) {
+
+            throw new DomainException(
+                'รูปแบบหมายเลขเวอร์ชันข้อมูลไม่ถูกต้อง',
+                422
+            );
+        }
+
+        // ตรวจสอบจำนวนเต็มบวกและความยาว
+        if (
+            preg_match(
+                '/\A[1-9][0-9]{0,19}\z/',
+                $value
+            ) !== 1
+        ) {
+
+            throw new DomainException(
+                'หมายเลขเวอร์ชันข้อมูลไม่ถูกต้อง',
+                422
+            );
+        }
+
+        // ป้องกันค่าเกินขอบเขต BIGINT UNSIGNED
+        if (
+            strlen($value) === 20
+            && strcmp(
+                $value,
+                '18446744073709551615'
+            ) > 0
+        ) {
+
+            throw new DomainException(
+                'หมายเลขเวอร์ชันข้อมูลเกินขอบเขตที่รองรับ',
                 422
             );
         }

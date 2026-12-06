@@ -1,78 +1,154 @@
 <?php
 
+declare(strict_types=1);
+
 /**
- * หน้าที่: แสดงการ์ดโครงการกีฬาแบบ Liquid Glass
- * การทำงาน: แสดงภาพปกพร้อม Progressive Blur,
- * Glass Gradient และจัดองค์ประกอบแบบ Center Alignment
+ * หน้าที่: แสดงการ์ดทัวร์นาเมนท์แบบ Liquid Glass
+ * การทำงาน:
+ * - แสดงโลโก้และภาพปกผ่าน Media Endpoint
+ * - รองรับ Default Cover และ Image Fallback
+ * - แสดงข้อมูล สถานะ และบทบาทของผู้ใช้
  *
  * @var array $tournament
  */
-
-declare(strict_types=1);
 
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
 }
 
-// ข้อมูลโครงการ
+
+// ==========================================
+// 1. ข้อมูลโครงการ
+// ==========================================
+
 $tournamentId = (string) $tournament['tournament_id'];
+
 $tournamentName = (string) $tournament['name'];
+
 $roleName = (string) $tournament['role_name'];
 
-$startsOn = $tournament['starts_on'] ?? 'ยังไม่กำหนด';
-$endsOn = $tournament['ends_on'] ?? 'ยังไม่กำหนด';
+$startsOn = $tournament['starts_on']
+    ?? 'ยังไม่กำหนด';
 
-// รองรับรูปปกในอนาคตและรูปเริ่มต้น
-$coverUrl = $tournament['cover_url']
+$endsOn = $tournament['ends_on']
+    ?? 'ยังไม่กำหนด';
+
+
+// ==========================================
+// 2. ตรวจสอบข้อมูลรูปภาพ
+// ==========================================
+
+$validAssetId = static function ($value): bool {
+
+    if (!is_int($value) && !is_string($value)) {
+        return false;
+    }
+
+    $id = (string) $value;
+
+    return ctype_digit($id)
+        && ltrim($id, '0') !== '';
+};
+
+$hasLogo = $validAssetId(
+    $tournament['logo_asset_id'] ?? null
+);
+
+$hasCover = $validAssetId(
+    $tournament['cover_asset_id'] ?? null
+);
+
+
+// ==========================================
+// 3. สร้าง URL สำหรับ Media Endpoint
+// ==========================================
+
+$mediaUrl = 'tournament-media.php?tournament_id='
+    . rawurlencode($tournamentId);
+
+$logoUrl = $mediaUrl . '&kind=logo';
+
+$coverUrl = $mediaUrl . '&kind=cover';
+
+
+// ==========================================
+// 4. รูปปกเริ่มต้น
+// ==========================================
+
+$defaultCoverUrl = $tournament['cover_url']
     ?? 'assets/images/tournaments/default.webp';
 
-// อนุญาตเฉพาะไฟล์ภาพภายในโฟลเดอร์รูปปก
-$hasCover = is_string($coverUrl)
+$hasDefaultCover = is_string($defaultCoverUrl)
     && preg_match(
         '~\Aassets/images/tournaments/[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png|avif)\z~i',
-        $coverUrl
+        $defaultCoverUrl
     ) === 1
-    && is_file(BASE_PATH . '/public/' . $coverUrl);
+    && is_file(
+        BASE_PATH . '/public/' . $defaultCoverUrl
+    );
 
-// สถานะโครงการ
+
+// ==========================================
+// 5. สถานะโครงการ
+// ==========================================
+
 $statusOptions = [
+
     'DRAFT' => [
         'label' => 'ฉบับร่าง',
         'class' => 'bg-slate-100 text-slate-700',
     ],
+
     'PUBLISHED' => [
         'label' => 'เผยแพร่แล้ว',
         'class' => 'bg-info-soft text-info',
     ],
+
     'ONGOING' => [
         'label' => 'กำลังดำเนินการ',
         'class' => 'bg-success-soft text-success',
     ],
+
     'COMPLETED' => [
         'label' => 'สิ้นสุดแล้ว',
         'class' => 'bg-slate-100 text-slate-700',
     ],
+
     'CANCELLED' => [
         'label' => 'ยกเลิก',
         'class' => 'bg-danger-soft text-danger',
     ],
+
     'ARCHIVED' => [
         'label' => 'เก็บถาวร',
         'class' => 'bg-warning-soft text-warning',
     ],
+
 ];
 
 $status = $statusOptions[$tournament['status']] ?? [
+
     'label' => 'ไม่ทราบสถานะ',
+
     'class' => 'bg-slate-100 text-slate-700',
+
 ];
 
-// URL สำหรับเข้าโครงการ
+
+// ==========================================
+// 6. URL สำหรับเข้าโครงการ
+// ==========================================
+
 $dashboardUrl = 'tournament-dashboard.php?tournament_id='
     . rawurlencode($tournamentId);
 
 ?>
+
+
+<!-- ==========================================
+     7. Tournament Card
+=========================================== -->
 
 <article
     class="group relative isolate flex h-full
@@ -83,11 +159,63 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
            transition-shadow duration-300
            hover:shadow-[0_12px_32px_rgba(37,99,235,0.15)]">
 
-    <!-- Layer 1: Tournament Cover -->
+
+    <!-- ======================================
+         8. Cover Image Layers
+    ======================================= -->
+
     <div
         class="pointer-events-none absolute
                inset-x-0 top-0 h-72 overflow-hidden"
         aria-hidden="true">
+
+
+        <!-- Layer 1: Gradient Fallback -->
+
+        <div class="absolute inset-0
+                    bg-linear-to-br
+                    from-sky-300 via-blue-400
+                    to-indigo-500">
+
+            <div class="absolute -right-12 -top-20
+                        size-64 rounded-full
+                        border-[18px] border-white/20">
+            </div>
+
+            <div class="absolute -bottom-24 -left-12
+                        size-56 rounded-full
+                        bg-white/15">
+            </div>
+
+            <i class="fa-solid fa-trophy
+                      absolute left-1/2 top-8
+                      -translate-x-1/2
+                      text-7xl text-white/90
+                      drop-shadow-lg"
+                aria-hidden="true">
+            </i>
+
+        </div>
+
+
+        <!-- Layer 2: Default Cover -->
+
+        <?php if ($hasDefaultCover): ?>
+
+            <img
+                src="<?= e($defaultCoverUrl) ?>"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.remove()"
+                class="absolute inset-0
+                       h-full w-full
+                       object-cover object-center">
+
+        <?php endif; ?>
+
+
+        <!-- Layer 3: Uploaded Cover -->
 
         <?php if ($hasCover): ?>
 
@@ -96,54 +224,33 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
                 alt=""
                 loading="lazy"
                 decoding="async"
-                class="h-full w-full object-cover
-                       object-center">
-
-        <?php else: ?>
-
-            <!-- Fallback เมื่อไม่มีรูปปก -->
-            <div class="absolute inset-0
-                        bg-linear-to-br
-                        from-sky-300 via-blue-400
-                        to-indigo-500">
-
-                <div class="absolute -right-12 -top-20
-                            size-64 rounded-full
-                            border-[18px] border-white/20">
-                </div>
-
-                <div class="absolute -bottom-24 -left-12
-                            size-56 rounded-full
-                            bg-white/15">
-                </div>
-
-                <!-- จัดไอคอนให้อยู่กึ่งกลาง -->
-                <i class="fa-solid fa-trophy
-                          absolute left-1/2 top-8
-                          -translate-x-1/2
-                          text-7xl text-white/90
-                          drop-shadow-lg"
-                    aria-hidden="true">
-                </i>
-
-            </div>
+                onerror="this.remove()"
+                class="absolute inset-0
+                       h-full w-full
+                       object-cover object-center">
 
         <?php endif; ?>
 
-        <!-- Layer 2: Progressive Blur -->
+
+        <!-- Layer 4: Progressive Blur -->
+
         <div class="absolute inset-0
                     backdrop-blur-xl
                     [mask-image:linear-gradient(to_bottom,transparent_22%,black_65%)]">
         </div>
 
-        <!-- Layer 3: Glass Gradient -->
+
+        <!-- Layer 5: Glass Gradient -->
+
         <div class="absolute inset-0
                     bg-[linear-gradient(to_bottom,transparent_20%,rgba(245,249,255,0.82)_57%,#f5f9ff_100%)]">
         </div>
 
     </div>
 
+
     <!-- Glass Edge Reflection -->
+
     <div
         class="pointer-events-none absolute
                inset-0 z-20 rounded-[inherit]
@@ -151,14 +258,69 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
         aria-hidden="true">
     </div>
 
-    <!-- เว้นพื้นที่สำหรับแสดงรูปปก -->
-    <div class="h-36 shrink-0" aria-hidden="true"></div>
 
-    <!-- Layer 4: Card Content -->
+    <!-- ======================================
+         9. Tournament Logo
+    ======================================= -->
+
+    <div class="relative z-10 flex h-36
+                shrink-0 items-end
+                justify-center pb-1">
+
+        <?php if ($hasLogo): ?>
+
+
+
+            <!-- ======================================
+     9. Tournament Logo
+======================================= -->
+
+            <div class="relative z-10 flex h-36
+            shrink-0 items-end
+            justify-center pb-1">
+
+                <?php if ($hasLogo): ?>
+
+                    <!-- แสดงโลโก้เต็มกรอบตาม Image Standard -->
+
+                    <div class="relative size-18
+                    shrink-0 overflow-hidden
+                    rounded-xl bg-surface
+                    shadow-md">
+
+                        <img
+                            src="<?= e($logoUrl) ?>"
+                            alt=""
+                            width="72"
+                            height="72"
+                            loading="lazy"
+                            decoding="async"
+                            onerror="this.parentElement.remove()"
+                            class="block h-full w-full
+                       object-cover object-center">
+
+                    </div>
+
+                <?php endif; ?>
+
+            </div>
+
+
+        <?php endif; ?>
+
+    </div>
+
+
+    <!-- ======================================
+         10. Card Content
+    ======================================= -->
+
     <div class="relative z-10 flex flex-1
                 flex-col gap-4 p-5 text-center">
 
-        <!-- สถานะ -->
+
+        <!-- สถานะโครงการ -->
+
         <div class="flex justify-center">
 
             <span class="inline-flex items-center
@@ -170,7 +332,8 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
                          <?= e($status['class']) ?>">
 
                 <span
-                    class="size-1.5 rounded-full bg-current"
+                    class="size-1.5 rounded-full
+                           bg-current"
                     aria-hidden="true">
                 </span>
 
@@ -180,7 +343,9 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         </div>
 
+
         <!-- ชื่อโครงการ -->
+
         <h2 class="break-words text-section-title
                    font-semibold leading-snug
                    text-foreground">
@@ -189,31 +354,40 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         </h2>
 
-        <!-- บทบาท -->
+
+        <!-- บทบาทของผู้ใช้ -->
+
         <dl>
 
             <dt class="text-caption text-slate-600">
+
                 บทบาทของคุณ
+
             </dt>
 
             <dd class="mt-1 flex items-center
                        justify-center gap-2
-                       text-body font-medium
+                       text-menu font-medium
                        text-foreground">
 
                 <i class="fa-solid fa-shield-halved
                           shrink-0 text-slate-600"
-                    aria-hidden="true"></i>
+                    aria-hidden="true">
+                </i>
 
                 <span class="min-w-0 break-words">
+
                     <?= e($roleName) ?>
+
                 </span>
 
             </dd>
 
         </dl>
 
+
         <!-- วันที่เริ่มต้นและสิ้นสุด -->
+
         <dl class="mt-auto grid grid-cols-2 gap-3
                    border-t border-slate-200/80 pt-4">
 
@@ -224,13 +398,14 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
                            text-caption text-slate-600">
 
                     <i class="fa-regular fa-calendar"
-                        aria-hidden="true"></i>
+                        aria-hidden="true">
+                    </i>
 
                     วันเริ่มต้น
 
                 </dt>
 
-                <dd class="mt-1 break-words text-body
+                <dd class="mt-1 break-words text-menu
                            font-medium text-foreground">
 
                     <?= e((string) $startsOn) ?>
@@ -239,6 +414,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
             </div>
 
+
             <div class="min-w-0">
 
                 <dt class="flex items-center
@@ -246,13 +422,14 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
                            text-caption text-slate-600">
 
                     <i class="fa-regular fa-calendar-check"
-                        aria-hidden="true"></i>
+                        aria-hidden="true">
+                    </i>
 
                     วันสิ้นสุด
 
                 </dt>
 
-                <dd class="mt-1 break-words text-body
+                <dd class="mt-1 break-words text-menu
                            font-medium text-foreground">
 
                     <?= e((string) $endsOn) ?>
@@ -263,16 +440,19 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         </dl>
 
+
         <!-- Primary Action -->
+
         <a
             href="<?= e($dashboardUrl) ?>"
-            aria-label="<?= e('เข้าโครงการ ' . $tournamentName) ?>"
-
+            aria-label="<?= e(
+                            'เข้าโครงการ ' . $tournamentName
+                        ) ?>"
             class="mx-auto flex min-h-11
                    w-fit max-w-full items-center
                    justify-center gap-2 rounded-xl
                    bg-primary px-8 py-3
-                   text-center text-body
+                   text-center text-menu
                    font-medium text-white
                    shadow-sm
                    transition-colors duration-200
@@ -284,7 +464,8 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
             <span>เข้าโครงการ</span>
 
             <i class="fa-solid fa-arrow-right"
-                aria-hidden="true"></i>
+                aria-hidden="true">
+            </i>
 
         </a>
 

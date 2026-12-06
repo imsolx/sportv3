@@ -3,32 +3,80 @@
 declare(strict_types=1);
 
 /**
- * ประกอบบริการสำหรับพื้นที่ทัวร์นาเมนท์
- * เชื่อมระบบตรวจบัญชีกับ Repository ที่อ่านโครงการ
- * และส่งกลับ TournamentService ให้ไฟล์ทางเข้าเรียกใช้
+ * หน้าที่: ประกอบ Dependency สำหรับระบบทัวร์นาเมนท์
+ * การทำงาน:
+ * - เชื่อม Authentication และ Permission
+ * - เตรียม Repository ด้วย PDO ส่วนกลาง
+ * - กำหนดพื้นที่จัดเก็บรูปภาพ
+ * - คืน TournamentService ที่พร้อมใช้งาน
  */
 
 use App\Core\Database;
+use App\Repositories\PermissionRepository;
 use App\Repositories\TournamentRepository;
 use App\Services\AuthService;
+use App\Services\MediaUploadService;
 use App\Services\TournamentService;
 
-// โหลดระบบตรวจบัญชีและ Session
+
+// ==========================================
+// 1. เตรียมระบบ Authentication
+// ==========================================
+
 $auth = require __DIR__ . '/bootstrap-auth.php';
 
 if (!$auth instanceof AuthService) {
+
     throw new RuntimeException(
         'bootstrap-auth.php must return AuthService.'
     );
 }
 
-// เตรียมตัวอ่านโครงการด้วยการเชื่อมต่อส่วนกลาง
-$repository = new TournamentRepository(
-    Database::connection()
+
+// ==========================================
+// 2. ใช้ Database Connection ส่วนกลาง
+// ==========================================
+
+$pdo = Database::connection();
+
+
+// ==========================================
+// 3. เตรียม Repository
+// ==========================================
+
+$tournamentRepository = new TournamentRepository(
+    $pdo
 );
 
-// ส่งกลับ Service ที่พร้อมใช้งาน
+$permissionRepository = new PermissionRepository(
+    $pdo
+);
+
+
+// ==========================================
+// 4. กำหนดพื้นที่จัดเก็บรูปภาพ
+// ==========================================
+
+// จัดเก็บไฟล์ภายนอก Web Root ของ Apache
+$storageRoot = 'C:/xampp/sport_v3_storage';
+
+$mediaUploadService = new MediaUploadService(
+    $storageRoot
+);
+
+
+// ==========================================
+// 5. ประกอบ Tournament Service
+// ==========================================
+
 return new TournamentService(
+
     $auth,
-    $repository
+
+    $tournamentRepository,
+
+    $permissionRepository,
+
+    $mediaUploadService
+
 );
