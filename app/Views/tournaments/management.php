@@ -953,38 +953,106 @@ $secondaryButtonClass =
 
 
 
-            <!-- Current Tournament Status -->
+<!-- ==========================================
+     Tournament Status Section
+     ใช้มาตรฐานสถานะจาก Shared Presenter
+=========================================== -->
 
-            <div class="mt-3 space-y-1">
+<?php
 
-                <p class="text-caption leading-tight text-muted">
+// 1. อ่านสถานะปัจจุบัน
+$currentTournamentStatus =
+    (string) ($tournament['status'] ?? '');
 
-                    สถานะปัจจุบัน
+// 2. เตรียมรูปแบบการแสดงสถานะ
+$statusPresentation =
+    \App\Presenters\TournamentStatusPresenter::forStatus(
+        $currentTournamentStatus
+    );
 
-                </p>
+// 3. URL สำหรับจัดการสถานะ
+$statusManagementUrl =
+    'tournament-status.php?tournament_id='
+    . rawurlencode($tournamentId);
 
-                <div class="flex items-center gap-2">
+// 4. ตรวจสอบว่าสถานะเป็นค่าที่ระบบรองรับ
+$statusPolicy = new \App\Services\TournamentStatusPolicy();
 
-                    <span class="h-2 w-2 shrink-0 rounded-full <?= e(
-                                                                    $statusColors[$currentTournamentStatus]
-                                                                        ?? 'bg-slate-500'
-                                                                ) ?>"
-                        aria-hidden="true"></span>
+// 5. ควบคุมการแสดงปุ่มนำทาง
+$canAccessStatusManagement =
+    $hasTournament
+    && !$isEditing
+    && !$conflict
+    && $httpStatus === 200
+    && $statusPolicy->isKnownStatus($currentTournamentStatus);
 
-                    <span data-management-current-status="<?= e($currentTournamentStatus) ?>"
-                        class="text-menu font-medium text-foreground">
+?>
 
-                        <?= e(
-                            $statusLabels[$currentTournamentStatus]
-                                ?? 'ไม่ทราบสถานะ'
-                        ) ?>
+<div id="tournament-status-section"
+     class="mt-4 min-w-0 border-t
+            border-border pt-4">
 
-                    </span>
+    <!-- Section Heading -->
+    <div class="flex flex-wrap items-center
+                justify-between gap-2">
 
-                </div>
+        <h3 class="flex items-center gap-2
+                   text-menu font-semibold
+                   text-foreground">
 
-            </div>
+            <i class="fa-solid fa-chart-line"
+               aria-hidden="true"></i>
 
+            สถานะทัวร์นาเมนท์
+        </h3>
+
+        <!-- Status Management Navigation -->
+        <?php if ($canAccessStatusManagement): ?>
+
+            <a href="<?= e($statusManagementUrl) ?>"
+               data-status-management-link
+               class="<?= e($secondaryButtonClass) ?>
+                      whitespace-nowrap">
+
+                <i class="fa-solid <?=
+                    $currentTournamentStatus === 'ARCHIVED'
+                        ? 'fa-eye'
+                        : 'fa-gear'
+                ?>" aria-hidden="true"></i>
+
+                <?= $currentTournamentStatus === 'ARCHIVED'
+                    ? 'ดูสถานะ'
+                    : 'จัดการสถานะ' ?>
+            </a>
+
+        <?php endif; ?>
+    </div>
+
+    <!-- Current Tournament Status -->
+    <div class="mt-3 space-y-1">
+
+        <p class="text-caption leading-tight text-muted">
+            สถานะปัจจุบัน
+        </p>
+
+        <div class="flex items-center gap-2">
+
+            <!-- Shared Status Indicator -->
+            <span
+                data-management-status-dot
+                class="h-2 w-2 shrink-0 rounded-full
+                       <?= e($statusPresentation['dot_class']) ?>"
+                aria-hidden="true">
+            </span>
+
+            <!-- Shared Status Label -->
+            <span
+                data-management-current-status="<?= e($currentTournamentStatus) ?>"
+                class="text-menu font-medium text-foreground">
+                <?= e($statusPresentation['label']) ?>
+            </span>
+        </div>
+    </div>
 </div>
 <?php endif; ?>
 

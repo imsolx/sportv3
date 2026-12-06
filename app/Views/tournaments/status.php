@@ -30,7 +30,7 @@ $conflict = ($data['conflict'] ?? false) === true;
 
 
 // ==========================================
-// 2. Status Labels
+// 2. Status Action Labels
 // ==========================================
 
 $labels = [
@@ -65,6 +65,11 @@ $id = $hasTournament
 $current = $hasTournament
     ? (string) $tournament['status']
     : '';
+
+$statusPresentation =
+    \App\Presenters\TournamentStatusPresenter::forStatus(
+        $current
+    );
 
 
 // ==========================================
@@ -229,27 +234,36 @@ $reason = is_string($form['reason'] ?? null)
     <div class="mt-3 space-y-1">
 
         <p class="text-caption text-muted">
+
             สถานะปัจจุบัน
+
         </p>
 
-        <div class="flex items-center gap-2 text-menu font-semibold text-foreground">
+        <div class="flex items-center gap-2
+                text-menu font-semibold
+                text-foreground">
 
-            <span class="h-2 w-2 rounded-full <?= $current === 'CANCELLED' ? 'bg-red-600' : 'bg-primary' ?>"
-                aria-hidden="true"></span>
+            <span
+                data-status-indicator
+
+                class="h-2 w-2 shrink-0 rounded-full
+                   <?= e(
+                        $statusPresentation['dot_class']
+                    ) ?>"
+
+                aria-hidden="true">
+
+            </span>
 
             <span data-current-status="<?= e($current) ?>">
 
-                <?= e(
-                    $labels[$current]
-                        ?? 'ไม่ทราบสถานะ'
-                ) ?>
+                <?= e($statusPresentation['label']) ?>
 
             </span>
 
         </div>
 
     </div>
-
 
     <!-- 9. Available Actions -->
 
@@ -392,13 +406,22 @@ $reason = is_string($form['reason'] ?? null)
 
                         </h4>
 
-                        <p class="text-menu text-foreground">
+                        <p class="text-menu text-foreground"
+                            data-status-transition-preview>
 
-                            <?= e($labels[$current] ?? '') ?>
+                            <?= e(
+                                \App\Presenters\TournamentStatusPresenter::label(
+                                    $current
+                                )
+                            ) ?>
 
                             &rarr;
 
-                            <?= e($labels[$target]) ?>
+                            <?= e(
+                                \App\Presenters\TournamentStatusPresenter::label(
+                                    $target
+                                )
+                            ) ?>
 
                         </p>
 
