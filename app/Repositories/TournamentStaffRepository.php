@@ -400,7 +400,7 @@ final class TournamentStaffRepository
 
         if (!in_array(
             $targetStatus,
-            ['ACTIVE', 'SUSPENDED'],
+            ['ACTIVE', 'SUSPENDED', 'REMOVED'],
             true
         )) {
             throw new DomainException(
@@ -450,7 +450,12 @@ final class TournamentStaffRepository
                     return false;
                 }
 
-                if ($targetStatus === 'SUSPENDED') {
+                // ตรวจสอบงานค้างก่อนระงับหรือถอนสมาชิก
+                if (in_array(
+                    $targetStatus,
+                    ['SUSPENDED', 'REMOVED'],
+                    true
+                )) {
 
                     $this->assertNoAssignments(
                         $tournamentId,
@@ -706,15 +711,17 @@ final class TournamentStaffRepository
         string $staffId
     ): void {
 
+        // ตรวจสอบงานกีฬาที่ได้รับมอบหมาย
+
         $statement = $this->pdo->prepare(
             "SELECT staff_id
 
-             FROM sport_staff_assignments
+         FROM sport_staff_assignments
 
-             WHERE tournament_id = :tournament_id
-               AND staff_id = :staff_id
+         WHERE tournament_id = :tournament_id
+           AND staff_id = :staff_id
 
-             LIMIT 1 FOR UPDATE"
+         LIMIT 1 FOR UPDATE"
         );
 
         $statement->execute([
@@ -723,9 +730,68 @@ final class TournamentStaffRepository
         ]);
 
         if ($statement->fetchColumn() !== false) {
+
             throw new DomainException(
-                'สมาชิกยังมีงานที่ได้รับมอบหมาย '
+                'สมาชิกยังมีงานกีฬาที่ได้รับมอบหมาย '
                     . 'กรุณาจัดการการมอบหมายงานก่อน',
+                409
+            );
+        }
+
+
+        // ตรวจสอบงานบันทึกผลการแข่งขันที่ยังไม่เสร็จ
+
+        $statement = $this->pdo->prepare(
+            "SELECT entered_by_staff_id
+
+         FROM match_results
+
+         WHERE tournament_id = :tournament_id
+           AND entered_by_staff_id = :staff_id
+           AND status IN ('DRAFT', 'SUBMITTED')
+
+         LIMIT 1 FOR UPDATE"
+        );
+
+        $statement->execute([
+            'tournament_id' => $tournamentId,
+            'staff_id' => $staffId,
+        ]);
+
+        if ($statement->fetchColumn() !== false) {
+
+            throw new DomainException(
+                'สมาชิกยังมีรายการผลการแข่งขันที่ดำเนินการไม่เสร็จ '
+                    . 'กรุณาจัดการผลการแข่งขันก่อน',
+                409
+            );
+        }
+
+
+        // ตรวจสอบงานประชาสัมพันธ์ที่ยังไม่เสร็จ
+
+        $statement = $this->pdo->prepare(
+            "SELECT author_staff_id
+
+         FROM pr_posts
+
+         WHERE tournament_id = :tournament_id
+           AND author_staff_id = :staff_id
+           AND status IN ('DRAFT', 'SCHEDULED')
+
+         LIMIT 1 FOR UPDATE"
+        );
+
+        $statement->execute([
+            'tournament_id' => $tournamentId,
+            'staff_id' => $staffId,
+        ]);
+
+        if ($statement->fetchColumn() !== false) {
+
+            throw new DomainException(
+                'สมาชิกยังมีงานประชาสัมพันธ์ที่ดำเนินการไม่เสร็จ '
+                    . 'กรุณาจัดการงานประชาสัมพันธ์ก่อน',
                 409
             );
         }

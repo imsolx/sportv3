@@ -154,8 +154,10 @@ final class TournamentStaffService
             $input['expected_status'] ?? null
         );
 
+        // อนุญาตให้ถอนสมาชิกผ่านสถานะปลายทาง
         $targetStatus = $this->validateStatus(
-            $input['target_status'] ?? null
+            $input['target_status'] ?? null,
+            true
         );
 
         return $this->staff->updateStaffStatus(
@@ -331,14 +333,22 @@ final class TournamentStaffService
     // ==========================================
 
     private function validateStatus(
-        mixed $value
+        mixed $value,
+        bool $allowRemoved = false
     ): string {
+
+        // อนุญาต REMOVED เฉพาะสถานะปลายทาง
+        $allowedStatuses = self::MANAGEABLE_STATUSES;
+
+        if ($allowRemoved) {
+            $allowedStatuses[] = 'REMOVED';
+        }
 
         if (
             !is_string($value)
             || !in_array(
                 $value,
-                self::MANAGEABLE_STATUSES,
+                $allowedStatuses,
                 true
             )
         ) {
