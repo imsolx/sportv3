@@ -37,6 +37,9 @@ if (!defined('BASE_PATH')) {
     // แสดงปุ่มกากบาทเฉพาะหน้าต่างที่จำเป็น
     $showClose = ($config['show_close'] ?? true) === true;
 
+    // อนุญาตให้คลิกภายนอกเพื่อปิดเฉพาะหน้าต่างที่กำหนด
+    $backdropClose = ($config['backdrop_close'] ?? false) === true;
+
     // ตรวจสอบข้อมูลที่จำเป็น
     if (
         preg_match('/\A[A-Za-z][A-Za-z0-9_-]*\z/', $id) !== 1
@@ -70,6 +73,7 @@ if (!defined('BASE_PATH')) {
         id="<?= e($id) ?>"
         data-dialog
         data-dialog-open-on-load="<?= $openOnLoad ? 'true' : 'false' ?>"
+        data-dialog-backdrop-close="<?= $backdropClose ? 'true' : 'false' ?>"
         aria-labelledby="<?= e($id) ?>-heading"
 
         <?php if ($description !== ''): ?>

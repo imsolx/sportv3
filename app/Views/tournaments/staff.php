@@ -128,57 +128,220 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     <!-- ตัวกรองไม่เปลี่ยนข้อมูลในฐานข้อมูล -->
     <section class="min-w-0 space-y-4" aria-labelledby="staff-list-heading">
         <h2 id="staff-list-heading" class="sr-only">รายชื่อทีมงาน</h2>
-        <form action="tournament-staff.php" method="get" class="flex min-w-0 flex-wrap items-end gap-3">
-            <input type="hidden" name="tournament_id" value="<?= e($tournamentId) ?>">
-            <div class="relative w-full min-w-0 sm:w-auto sm:flex-1">
-                <label for="staff-search" class="sr-only">ค้นหาชื่อหรืออีเมล</label>
-                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-                    aria-hidden="true"></i>
-                <input
-                    id="staff-search"
-                    type="search"
-                    name="q"
-                    value="<?= e($search) ?>"
-                    placeholder="ค้นหาชื่อหรืออีเมล"
-                    maxlength="254"
-                    class="block min-h-11 w-full rounded-control border border-muted bg-surface py-2.5 pl-10 pr-3 text-menu text-foreground placeholder:text-muted focus-visible:outline-2 focus-visible:outline-primary">
+        <!-- Staff Search & Filters -->
+        <form
+            action="tournament-staff.php"
+            method="get"
+            class="flex min-w-0 flex-wrap items-end gap-3">
+
+            <input
+                type="hidden"
+                name="tournament_id"
+                value="<?= e($tournamentId) ?>">
+
+            <!-- ค้นหาทีมงาน -->
+            <div class="grid w-full min-w-0 gap-2
+                sm:w-auto sm:flex-[1_1_16rem]
+                sm:max-w-sm">
+
+                <label
+                    for="staff-search"
+                    class="text-menu font-medium text-foreground">
+                    ค้นหาทีมงาน
+                </label>
+
+                <div class="relative">
+
+                    <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        class="pointer-events-none absolute
+                       left-3 top-1/2 -translate-y-1/2
+                       text-muted"
+                        aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m16 16 5 5" />
+                    </svg>
+
+                    <input
+                        id="staff-search"
+                        type="search"
+                        name="q"
+                        value="<?= e($search) ?>"
+                        placeholder="ชื่อหรืออีเมล"
+                        maxlength="254"
+
+                        class="block min-h-control w-full
+                       rounded-control border border-border
+                       bg-surface py-2 pl-10 pr-3
+                       text-menu text-foreground
+                       placeholder:text-muted
+                       focus-visible:outline-2
+                       focus-visible:outline-primary">
+
+                </div>
+
             </div>
-            <label class="grid min-w-0 flex-1 gap-2 text-menu font-medium text-foreground sm:flex-none">
-                บทบาท
-                <select name="role_filter" class="<?= e($inputClass) ?>">
+
+
+            <!-- ตัวกรองบทบาท -->
+            <div class="grid min-w-0 flex-[1_1_12rem] gap-2
+                sm:max-w-[15rem]">
+
+                <label
+                    for="staff-role-filter"
+                    class="text-menu font-medium text-foreground">
+                    บทบาท
+                </label>
+
+                <select
+                    id="staff-role-filter"
+                    name="role_filter"
+                    class="<?= e($inputClass) ?>">
+
                     <option value="">ทุกบทบาท</option>
+
                     <?php foreach ($allRoles as $code => $label): ?>
-                        <option value="<?= e((string) $code) ?>" <?= $roleFilter === (string) $code ? 'selected' : '' ?>><?= e((string) $label) ?></option>
+
+                        <option
+                            value="<?= e((string) $code) ?>"
+                            <?= $roleFilter === (string) $code
+                                ? 'selected'
+                                : '' ?>>
+                            <?= e((string) $label) ?>
+                        </option>
+
                     <?php endforeach; ?>
+
                 </select>
-            </label>
-            <label class="grid min-w-0 flex-1 gap-2 text-menu font-medium text-foreground sm:flex-none">
-                สถานะสมาชิก
-                <select name="status_filter" class="<?= e($inputClass) ?>">
+
+            </div>
+
+
+            <!-- ตัวกรองสถานะ -->
+            <div class="grid min-w-0 flex-[1_1_9rem] gap-2
+                sm:max-w-[11rem]">
+
+                <label
+                    for="staff-status-filter"
+                    class="text-menu font-medium text-foreground">
+                    สถานะ
+                </label>
+
+                <select
+                    id="staff-status-filter"
+                    name="status_filter"
+                    class="<?= e($inputClass) ?>">
+
                     <option value="">ทุกสถานะ</option>
+
                     <?php foreach ($statusLabels as $code => $label): ?>
-                        <option value="<?= e($code) ?>" <?= $statusFilter === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+
+                        <option
+                            value="<?= e($code) ?>"
+                            <?= $statusFilter === $code
+                                ? 'selected'
+                                : '' ?>>
+                            <?= e($label) ?>
+                        </option>
+
                     <?php endforeach; ?>
+
                 </select>
-            </label>
-            <button class="<?= e($secondaryClass) ?>" type="submit">ค้นหา</button>
-            <?php if ($filterQuery): ?>
-                <a class="<?= e($secondaryClass) ?>" href="<?= e($staffUrl) ?>">ล้างตัวกรอง</a>
-            <?php endif; ?>
+
+            </div>
+
+
+            <!-- Search Actions -->
+            <div class="flex min-w-0 flex-wrap items-center gap-3">
+
+                <button
+                    type="submit"
+                    class="<?= e($secondaryClass) ?>">
+                    ค้นหา
+                </button>
+
+                <?php if ($filterQuery): ?>
+
+                    <a
+                        href="<?= e($staffUrl) ?>"
+
+                        class="inline-flex min-h-control
+                       items-center rounded-control px-2
+                       text-menu text-muted
+                       transition-colors
+                       hover:text-foreground
+                       focus-visible:outline-2
+                       focus-visible:outline-primary">
+                        ล้างตัวกรอง
+                    </a>
+
+                <?php endif; ?>
+
+            </div>
+
         </form>
 
         <?php if ($members === []): ?>
             <p class="rounded-card border border-border bg-surface p-5 text-center text-body text-muted"><?= $filterQuery ? 'ไม่พบสมาชิกตามเงื่อนไขที่ค้นหา' : 'ยังไม่มีสมาชิกในทัวร์นาเมนท์นี้' ?></p>
         <?php else: ?>
-            <div class="min-w-0 overflow-x-auto rounded-card border border-border bg-surface" role="region" aria-label="รายชื่อทีมงาน เลื่อนแนวนอนเพื่อดูทุกคอลัมน์" tabindex="0">
-                <table class="w-full min-w-[48rem] table-fixed text-left text-body text-foreground">
-                    <thead class="border-b border-border bg-background text-menu text-muted">
+            <div
+                class="relative w-full min-w-0
+                overflow-x-auto rounded-card
+                border border-border bg-surface
+                focus-visible:outline-2
+                focus-visible:-outline-offset-2
+                focus-visible:outline-primary"
+
+                role="region"
+                aria-label="รายชื่อทีมงาน เลื่อนแนวนอนเพื่อดูทุกคอลัมน์"
+                tabindex="0">
+
+                <table class="w-full min-w-[36rem]
+                  table-fixed text-left
+                  text-body text-foreground">
+
+                    <thead class="border-b border-border bg-background
+                    text-menu text-muted">
+
                         <tr>
-                            <th scope="col" class="w-2/5 px-4 py-3 font-medium">ชื่อ / อีเมล</th>
-                            <th scope="col" class="w-1/5 px-4 py-3 font-medium">บทบาท</th>
-                            <th scope="col" class="w-1/6 px-4 py-3 font-medium">สถานะ</th>
-                            <?php if ($canManageRows): ?><th scope="col" class="px-4 py-3 text-right font-medium">จัดการ</th><?php endif; ?>
+
+                            <th scope="col"
+                                class="px-3 py-3 font-medium sm:px-4">
+                                ชื่อ / อีเมล
+                            </th>
+
+                            <th scope="col"
+                                class="w-[30%] px-3 py-3 font-medium sm:px-4">
+                                บทบาท
+                            </th>
+
+                            <th scope="col"
+                                class="w-[18%] px-2 py-3 font-medium sm:px-3">
+                                สถานะ
+                            </th>
+
+                            <?php if ($canManageRows): ?>
+
+                                <th scope="col"
+                                    class="sticky right-0 z-10
+                       w-16 bg-background
+                       px-2 py-3 text-center
+                       font-medium sm:w-20">
+
+                                    <span class="sr-only">จัดการ</span>
+
+                                </th>
+
+                            <?php endif; ?>
+
                         </tr>
+
                     </thead>
                     <tbody class="divide-y divide-border">
                         <?php foreach ($members as $member): ?>
@@ -199,22 +362,62 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                             $canRemove = $editable && ($isActive || $isSuspended);
                             ?>
                             <tr data-staff-id="<?= e($memberId) ?>">
-                                <th scope="row" class="px-4 py-3 align-middle font-medium">
+                                <th scope="row"
+                                    class="px-3 py-3 align-middle font-medium sm:px-4">
                                     <div class="break-words [overflow-wrap:anywhere]"><?= e((string) $member['display_name']) ?></div>
                                     <div class="break-all text-caption font-normal text-muted"><?= e((string) $member['email']) ?></div>
                                 </th>
-                                <td class="break-words px-4 py-3 align-middle [overflow-wrap:anywhere]"><?= e((string) $member['role_name']) ?></td>
-                                <td class="px-4 py-3 align-middle">
-                                    <span class="inline-flex whitespace-nowrap rounded-control px-2 py-1 text-caption font-medium <?= e($statusClasses[$memberStatus] ?? 'bg-background text-muted') ?>"><?= e($statusLabels[$memberStatus] ?? $memberStatus) ?></span>
-                                    <?php if (!$accountActive): ?><span class="mt-1 block text-caption text-muted">บัญชีไม่พร้อมใช้งาน</span><?php endif; ?>
+
+                                <td class="break-words px-3 py-3
+                                    align-middle sm:px-4
+                                    [overflow-wrap:anywhere]">
+
+                                    <?= e((string) $member['role_name']) ?>
+
                                 </td>
+                                <td class="px-2 py-3 align-middle sm:px-3">
+
+                                    <span class="inline-flex max-w-full
+                 whitespace-normal break-words
+                 rounded-control px-2 py-1
+                 text-caption font-medium
+                 <?= e($statusClasses[$memberStatus] ?? 'bg-background text-muted') ?>">
+
+                                        <?= e($statusLabels[$memberStatus] ?? $memberStatus) ?>
+
+                                    </span>
+
+                                    <?php if (!$accountActive): ?>
+
+                                        <span class="mt-1 block break-words
+                                            text-caption text-muted">
+                                            บัญชีไม่พร้อมใช้งาน
+                                        </span>
+
+                                    <?php endif; ?>
+
+                                </td>
+
                                 <?php if ($canManageRows): ?>
-                                    <td class="px-4 py-3 align-middle text-right">
+
+                                    <td class="sticky right-0 z-10
+                                        bg-surface px-2 py-3
+                                        align-middle text-center">
                                         <?php if ($canChangeRole || $canSuspend || $canEnable || $canRemove): ?>
+
+
                                             <!-- ปุ่มจัดการสมาชิกแบบ Ellipsis -->
                                             <button
                                                 type="button"
-                                                class="inline-flex h-10 w-10 items-center justify-center rounded-control text-muted transition-colors hover:bg-nav-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                                                class="inline-flex size-control
+                                                items-center justify-center
+                                                rounded-control text-muted
+                                                transition-colors
+                                                hover:bg-nav-hover
+                                                hover:text-foreground
+                                                focus-visible:outline-2
+                                                focus-visible:outline-primary"
+
                                                 data-dialog-open
                                                 aria-haspopup="dialog"
                                                 aria-controls="staff-manage-<?= e($memberId) ?>"
@@ -222,8 +425,8 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                 title="จัดการสมาชิก">
                                                 <svg
                                                     xmlns="http://www.w3.org/2000/svg"
-                                                    width="22"
-                                                    height="22"
+                                                    width="20"
+                                                    height="20"
                                                     viewBox="0 0 24 24"
                                                     fill="currentColor"
                                                     aria-hidden="true">
@@ -254,6 +457,8 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                 'id' => $manageDialogId,
                                                 'title' => 'จัดการสมาชิก',
                                                 'size' => 'sm',
+                                                'show_close' => true,
+                                                'backdrop_close' => true,
 
                                                 'render' => static function () use (
                                                     $member,
@@ -554,6 +759,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                     'description' => $memberName,
                                                     'size' => 'sm',
                                                     'show_close' => false,
+                                                    'backdrop_close' => false,
 
                                                     'render' => static function () use (
                                                         $member,
@@ -689,17 +895,13 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     if ($canAdd) {
         $dialog = [
             'id' => 'staff-add',
-
             'title' => 'เพิ่มทีมงาน',
-
             'description' => 'เพิ่มจากบัญชีผู้ใช้ที่พร้อมใช้งานในระบบ',
-
             'size' => 'md',
-
             'show_close' => false,
-
+            'backdrop_close' => false,
             'open_on_load' => $retryAdd,
-            'show_close' => false,
+
             'render' => static function () use (
                 $retryAdd,
                 $error,
@@ -776,13 +978,26 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
 </section>
 <?php if ($canAdd || $canManageRows): ?>
+
     <?php
-    $staffScriptUrl = 'assets/js/tournament-staff.js';
-    $staffScriptPath = BASE_PATH . '/public/' . $staffScriptUrl;
-    $staffScriptVersion = is_file($staffScriptPath) ? filemtime($staffScriptPath) : false;
-    if ($staffScriptVersion !== false) {
-        $staffScriptUrl .= '?v=' . $staffScriptVersion;
+
+    // โหลด Shared Dialog Controller
+    $dialogScriptUrl = 'assets/js/dialog.js';
+
+    $dialogScriptPath = BASE_PATH
+        . '/public/'
+        . $dialogScriptUrl;
+
+    $dialogScriptVersion = is_file($dialogScriptPath)
+        ? filemtime($dialogScriptPath)
+        : false;
+
+    if ($dialogScriptVersion !== false) {
+        $dialogScriptUrl .= '?v=' . $dialogScriptVersion;
     }
+
     ?>
-    <script src="<?= e($staffScriptUrl) ?>" defer></script>
+
+    <script src="<?= e($dialogScriptUrl) ?>" defer></script>
+
 <?php endif; ?>
