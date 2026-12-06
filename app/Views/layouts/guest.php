@@ -86,6 +86,7 @@ if ($jsVersion !== false) {
         defer>
     </script>
 
+    <?php require dirname(__DIR__) . '/components/scroll-indicator-script.php'; ?>
 </head>
 
 <body class="min-h-dvh w-full

@@ -165,3 +165,72 @@
         cursor: pointer;
     }
 }
+
+/* Style the viewport and any scrollable area without hiding the scrollbar. */
+@media (forced-colors: none) {
+    :root {
+        scrollbar-color: color-mix(in srgb, var(--color-muted) 44%, transparent) transparent;
+    }
+
+    :where(*) {
+        scrollbar-width: thin;
+    }
+
+    :where(
+        dialog,
+        textarea,
+        select[multiple],
+        [class*="overflow-auto"],
+        [class*="overflow-scroll"],
+        [class*="overflow-x-auto"],
+        [class*="overflow-x-scroll"],
+        [class*="overflow-y-auto"],
+        [class*="overflow-y-scroll"]
+    ):is(:hover, :focus-within) {
+        scrollbar-color: var(--color-muted) transparent;
+    }
+}
+
+
+/* The native scrollbar stays available until the scroll indicator is ready. */
+.scroll-indicator {
+    display: none;
+}
+
+@media (forced-colors: none) {
+    :root.has-scroll-indicators,
+    :root.has-scroll-indicators :where(*) {
+        scrollbar-width: none;
+    }
+
+    .scroll-indicator {
+        display: block;
+        position: fixed;
+        inset: 0 auto auto 0;
+        z-index: 60;
+        pointer-events: none;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--color-muted) 15%, transparent);
+        opacity: 0;
+    }
+
+    .scroll-indicator.is-visible {
+        opacity: 1;
+    }
+
+    .scroll-indicator--vertical {
+        width: 4px;
+        height: var(--scroll-indicator-length);
+    }
+
+    .scroll-indicator--horizontal {
+        width: var(--scroll-indicator-length);
+        height: 4px;
+    }
+}
+
+@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+    .scroll-indicator {
+        transition: opacity 160ms ease-out;
+    }
+}
