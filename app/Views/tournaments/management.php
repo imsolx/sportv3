@@ -57,11 +57,11 @@ $brandingImages = [
     ['kind' => 'cover', 'label' => 'ภาพปกทัวร์นาเมนท์', 'asset_field' => 'cover_asset_id', 'preview_class' => 'h-24 aspect-video'],
 ];
 
-$validRevision = static fn (string $value): bool =>
-    preg_match(
-        '/\A[1-9][0-9]{0,19}\z/',
-        $value
-    ) === 1
+$validRevision = static fn(string $value): bool =>
+preg_match(
+    '/\A[1-9][0-9]{0,19}\z/',
+    $value
+) === 1
     && (
         strlen($value) < 20
         || strcmp(
@@ -816,77 +816,77 @@ $secondaryButtonClass =
             </div>
 
 
-        <div
-            id="tournament-branding-section"
-            class="mt-4 min-w-0 border-t
+            <div
+                id="tournament-branding-section"
+                class="mt-4 min-w-0 border-t
            border-border pt-4">
 
-            <!-- Section Heading -->
+                <!-- Section Heading -->
 
-            <div class="flex flex-wrap items-center
+                <div class="flex flex-wrap items-center
                 justify-between gap-3">
 
-                <h3 class="flex items-center gap-2
+                    <h3 class="flex items-center gap-2
                    text-section-title font-semibold
                    leading-tight text-foreground">
 
-                    <i class="fa-solid fa-images text-icon-md"
-                        aria-hidden="true"></i>
+                        <i class="fa-solid fa-images text-icon-md"
+                            aria-hidden="true"></i>
 
-                    ภาพลักษณ์ทัวร์นาเมนท์
+                        ภาพลักษณ์ทัวร์นาเมนท์
 
-                </h3>
-
-
-            </div>
+                    </h3>
 
 
-            <!-- Horizontal Image Layout -->
+                </div>
 
-            <div class="mt-3 flex min-w-0 flex-wrap
+
+                <!-- Horizontal Image Layout -->
+
+                <div class="mt-3 flex min-w-0 flex-wrap
                 items-start gap-x-6 gap-y-3">
 
-                <?php foreach ($brandingImages as $image): ?>
+                    <?php foreach ($brandingImages as $image): ?>
 
-                    <?php
+                        <?php
 
-                    $assetId = (string) (
-                        $tournament[$image['asset_field']]
-                        ?? ''
-                    );
+                        $assetId = (string) (
+                            $tournament[$image['asset_field']]
+                            ?? ''
+                        );
 
-                    $hasImage = preg_match(
-                        '/\A[1-9][0-9]{0,19}\z/',
-                        $assetId
-                    ) === 1;
+                        $hasImage = preg_match(
+                            '/\A[1-9][0-9]{0,19}\z/',
+                            $assetId
+                        ) === 1;
 
-                    $imageUrl =
-                        'tournament-media.php?tournament_id='
-                        . rawurlencode($tournamentId)
-                        . '&kind='
-                        . rawurlencode($image['kind']);
+                        $imageUrl =
+                            'tournament-media.php?tournament_id='
+                            . rawurlencode($tournamentId)
+                            . '&kind='
+                            . rawurlencode($image['kind']);
 
-                    ?>
+                        ?>
 
-                    <div class="min-w-0 max-w-full">
+                        <div class="min-w-0 max-w-full">
 
-                        <!-- Image Label -->
+                            <!-- Image Label -->
 
-                        <p class="text-caption
+                            <p class="text-caption
                           leading-tight text-muted">
 
-                            <?= e($image['label']) ?>
+                                <?= e($image['label']) ?>
 
-                        </p>
+                            </p>
 
 
-                        <!-- Image Preview -->
+                            <!-- Image Preview -->
 
-                        <div
-                            data-branding-preview="<?= e(
-                                                        $image['kind']
-                                                    ) ?>"
-                            class="relative isolate mt-1
+                            <div
+                                data-branding-preview="<?= e(
+                                                            $image['kind']
+                                                        ) ?>"
+                                class="relative isolate mt-1
                            max-w-full overflow-hidden
                            rounded-control
                            border border-border
@@ -895,120 +895,155 @@ $secondaryButtonClass =
                                 $image['preview_class']
                             ) ?>">
 
-                            <!-- Image Placeholder -->
+                                <!-- Image Placeholder -->
 
-                            <div class="absolute inset-0
+                                <div class="absolute inset-0
                                 flex flex-col
                                 items-center
                                 justify-center
                                 gap-1 text-muted">
 
-                                <i class="fa-solid fa-image
+                                    <i class="fa-solid fa-image
                                   text-icon-lg"
-                                    aria-hidden="true"></i>
+                                        aria-hidden="true"></i>
 
-                                <span class="text-caption">
+                                    <span class="text-caption">
 
-                                    <?= $hasImage
+                                        <?= $hasImage
 
-                                        ? 'ไม่สามารถแสดงรูป'
+                                            ? 'ไม่สามารถแสดงรูป'
 
-                                        : 'ยังไม่มีรูป' ?>
+                                            : 'ยังไม่มีรูป' ?>
 
-                                </span>
+                                    </span>
 
-                            </div>
+                                </div>
 
 
-                            <!-- Current Image -->
+                                <!-- Current Image -->
 
-                            <?php if ($hasImage): ?>
+                                <?php if ($hasImage): ?>
 
-                                <img
-                                    src="<?= e($imageUrl) ?>"
+                                    <img
+                                        src="<?= e($imageUrl) ?>"
 
-                                    alt="<?= e(
-                                                $image['label']
-                                            ) ?>"
+                                        alt="<?= e(
+                                                    $image['label']
+                                                ) ?>"
 
-                                    class="absolute inset-0
+                                        class="absolute inset-0
                                    h-full w-full
                                    bg-surface
                                    object-cover
                                    object-center"
 
-                                    onerror="this.remove()">
+                                        onerror="this.remove()">
 
-                            <?php endif; ?>
+                                <?php endif; ?>
+
+                            </div>
 
                         </div>
 
-                    </div>
+                    <?php endforeach; ?>
 
-                <?php endforeach; ?>
+                </div>
 
             </div>
 
-        </div>
-
-        <?php endif; ?>
-
-    </section>
 
 
-    <!-- ====================================
+            <!-- Current Tournament Status -->
+
+            <div class="mt-3 space-y-1">
+
+                <p class="text-caption leading-tight text-muted">
+
+                    สถานะปัจจุบัน
+
+                </p>
+
+                <div class="flex items-center gap-2">
+
+                    <span class="h-2 w-2 shrink-0 rounded-full <?= e(
+                                                                    $statusColors[$currentTournamentStatus]
+                                                                        ?? 'bg-slate-500'
+                                                                ) ?>"
+                        aria-hidden="true"></span>
+
+                    <span data-management-current-status="<?= e($currentTournamentStatus) ?>"
+                        class="text-menu font-medium text-foreground">
+
+                        <?= e(
+                            $statusLabels[$currentTournamentStatus]
+                                ?? 'ไม่ทราบสถานะ'
+                        ) ?>
+
+                    </span>
+
+                </div>
+
+            </div>
+
+</div>
+<?php endif; ?>
+
+</section>
+
+
+<!-- ====================================
          10. Preserve Conflicting Form Values
          ==================================== -->
 
-    <?php if ($conflict && $form !== []): ?>
+<?php if ($conflict && $form !== []): ?>
 
-        <details class="rounded-card border
+    <details class="rounded-card border
                         border-border bg-surface p-4">
 
-            <summary class="cursor-pointer
+        <summary class="cursor-pointer
                             text-menu font-medium">
 
-                ดูข้อมูลที่ยังไม่ได้บันทึก
+            ดูข้อมูลที่ยังไม่ได้บันทึก
 
-            </summary>
+        </summary>
 
-            <dl class="mt-4 grid min-w-0
+        <dl class="mt-4 grid min-w-0
                        grid-cols-1 gap-4
                        sm:grid-cols-2">
 
-                <?php foreach (
-                    [
-                        'name' => 'ชื่อทัวร์นาเมนท์',
-                        'short_name' => 'ชื่อย่อ',
-                        'organizer_name' => 'หน่วยงานผู้จัด',
-                        'description' => 'รายละเอียด',
-                        'starts_on' => 'วันเริ่มต้น',
-                        'ends_on' => 'วันสิ้นสุด',
-                        'location_text' => 'สถานที่',
-                    ] as $field => $label
-                ): ?>
+            <?php foreach (
+                [
+                    'name' => 'ชื่อทัวร์นาเมนท์',
+                    'short_name' => 'ชื่อย่อ',
+                    'organizer_name' => 'หน่วยงานผู้จัด',
+                    'description' => 'รายละเอียด',
+                    'starts_on' => 'วันเริ่มต้น',
+                    'ends_on' => 'วันสิ้นสุด',
+                    'location_text' => 'สถานที่',
+                ] as $field => $label
+            ): ?>
 
-                    <div class="min-w-0">
+                <div class="min-w-0">
 
-                        <dt class="text-caption text-muted">
+                    <dt class="text-caption text-muted">
 
-                            <?= e($label) ?>
+                        <?= e($label) ?>
 
-                        </dt>
+                    </dt>
 
-                        <dd class="mt-1 whitespace-pre-wrap
+                    <dd class="mt-1 whitespace-pre-wrap
                                    break-words text-menu"><?= e(
                                                                 $displayValue($formValue($field))
                                                             ) ?></dd>
 
-                    </div>
+                </div>
 
-                <?php endforeach; ?>
+            <?php endforeach; ?>
 
-            </dl>
+        </dl>
 
-        </details>
+    </details>
 
-    <?php endif; ?>
+<?php endif; ?>
 
 </div>

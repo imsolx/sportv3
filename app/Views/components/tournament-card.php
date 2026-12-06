@@ -93,47 +93,9 @@ $hasDefaultCover = is_string($defaultCoverUrl)
 // 5. สถานะโครงการ
 // ==========================================
 
-$statusOptions = [
-
-    'DRAFT' => [
-        'label' => 'ฉบับร่าง',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-
-    'PUBLISHED' => [
-        'label' => 'เผยแพร่แล้ว',
-        'class' => 'bg-info-soft text-info',
-    ],
-
-    'ONGOING' => [
-        'label' => 'กำลังดำเนินการ',
-        'class' => 'bg-success-soft text-success',
-    ],
-
-    'COMPLETED' => [
-        'label' => 'สิ้นสุดแล้ว',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-
-    'CANCELLED' => [
-        'label' => 'ยกเลิก',
-        'class' => 'bg-danger-soft text-danger',
-    ],
-
-    'ARCHIVED' => [
-        'label' => 'เก็บถาวร',
-        'class' => 'bg-warning-soft text-warning',
-    ],
-
-];
-
-$status = $statusOptions[$tournament['status']] ?? [
-
-    'label' => 'ไม่ทราบสถานะ',
-
-    'class' => 'bg-slate-100 text-slate-700',
-
-];
+$status = \App\Presenters\TournamentStatusPresenter::forStatus(
+    (string) ($tournament['status'] ?? '')
+);
 
 
 // ==========================================
@@ -144,7 +106,6 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
     . rawurlencode($tournamentId);
 
 ?>
-
 
 <!-- ==========================================
      7. Tournament Card
@@ -323,17 +284,22 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         <div class="flex justify-center">
 
-            <span class="inline-flex items-center
-                         gap-1.5 rounded-full
-                         border border-white/80
-                         px-3 py-1.5
-                         text-caption font-medium
-                         shadow-sm
-                         <?= e($status['class']) ?>">
+            <span
+                data-tournament-card-status="<?= e(
+                                                    (string) ($tournament['status'] ?? '')
+                                                ) ?>"
+
+                class="inline-flex items-center
+               gap-1.5 rounded-full
+               border border-white/80
+               px-3 py-1.5
+               text-caption font-medium
+               shadow-sm
+               <?= e($status['class']) ?>">
 
                 <span
                     class="size-1.5 rounded-full
-                           bg-current"
+                   bg-current"
                     aria-hidden="true">
                 </span>
 
@@ -342,7 +308,6 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
             </span>
 
         </div>
-
 
         <!-- ชื่อโครงการ -->
 

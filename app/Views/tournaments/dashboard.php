@@ -24,40 +24,7 @@ $error = (string) ($data['error'] ?? '');
 
 $hasNavigation = !empty($data['dashboard_navigation_enabled']);
 
-// กำหนดรูปแบบสถานะโครงการ
-$statusOptions = [
 
-    'DRAFT' => [
-        'label' => 'ฉบับร่าง',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-
-    'PUBLISHED' => [
-        'label' => 'เผยแพร่แล้ว',
-        'class' => 'bg-info-soft text-info',
-    ],
-
-    'ONGOING' => [
-        'label' => 'กำลังดำเนินการ',
-        'class' => 'bg-success-soft text-success',
-    ],
-
-    'COMPLETED' => [
-        'label' => 'สิ้นสุดแล้ว',
-        'class' => 'bg-slate-100 text-slate-700',
-    ],
-
-    'CANCELLED' => [
-        'label' => 'ยกเลิก',
-        'class' => 'bg-danger-soft text-danger',
-    ],
-
-    'ARCHIVED' => [
-        'label' => 'เก็บถาวร',
-        'class' => 'bg-warning-soft text-warning',
-    ],
-
-];
 
 ?>
 
@@ -91,11 +58,11 @@ $statusOptions = [
 
     <?php
 
-    // เตรียมสถานะโครงการ
-    $status = $statusOptions[$tournament['status'] ?? ''] ?? [
-        'label' => 'ไม่ทราบสถานะ',
-        'class' => 'bg-slate-100 text-slate-700',
-    ];
+    // เตรียมสถานะโครงการจาก Shared Presenter
+
+    $status = \App\Presenters\TournamentStatusPresenter::forStatus(
+        (string) ($tournament['status'] ?? '')
+    );
 
     $description = trim(
         (string) ($tournament['description'] ?? '')
@@ -116,6 +83,14 @@ $statusOptions = [
             'value' => $tournament['ends_on']
                 ?? 'ยังไม่กำหนด',
             'icon' => 'fa-regular fa-calendar-check',
+        ],
+
+        [
+            'label' => 'สถานที่จัดการแข่งขัน',
+            'value' => trim((string) ($tournament['location_text'] ?? '')) !== ''
+                ? $tournament['location_text']
+                : 'ยังไม่กำหนด',
+            'icon' => 'fa-solid fa-location-dot',
         ],
 
     ];
@@ -182,16 +157,24 @@ $statusOptions = [
                 </h2>
 
                 <!-- Project Status -->
-                <span class="inline-flex shrink-0
-                             items-center gap-1.5
-                             rounded-full px-3 py-1.5
-                             text-caption font-medium
-                             <?= e($status['class']) ?>">
+
+                <span
+                    data-dashboard-status="<?= e(
+                                                (string) ($tournament['status'] ?? '')
+                                            ) ?>"
+
+                    class="inline-flex shrink-0
+           items-center gap-1.5
+           rounded-full px-3 py-1.5
+           text-caption font-medium
+           <?= e($status['class']) ?>">
 
                     <span
                         class="size-1.5 rounded-full
-                               bg-current"
+               bg-current"
+
                         aria-hidden="true">
+
                     </span>
 
                     <?= e($status['label']) ?>
