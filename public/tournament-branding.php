@@ -13,6 +13,10 @@ declare(strict_types=1);
  */
 
 use App\Controllers\TournamentBrandingController;
+use App\Core\Database;
+use App\Repositories\PermissionRepository;
+use App\Services\AuthService;
+use App\Services\NavigationService;
 use App\Services\TournamentBrandingService;
 
 
@@ -137,16 +141,10 @@ try {
     }
 
 
-    // ======================================
     // 8. Prepare Layout Context
-    // ======================================
 
     $data['notice'] = $data['notice'] ?? '';
 
-    $data['active_menu'] = 'tournament';
-
-    // เชื่อม Navigation ภายหลังจากตรวจสอบ
-    // Management Endpoint ฉบับปัจจุบัน
     $data['dashboard_navigation_enabled'] = false;
 
     $dashboardHeader = '';
@@ -181,7 +179,65 @@ try {
 
 
     // ======================================
-    // 10. Render Dashboard Layout
+    // 10. Dashboard Navigation
+    // ======================================
+
+    if (
+        is_array($data['tournament'])
+        && in_array(
+            $data['http_status'],
+            [200, 409, 413, 422],
+            true
+        )
+    ) {
+        $auth = require BASE_PATH . '/app/bootstrap-auth.php';
+        if (!$auth instanceof AuthService) {
+            throw new RuntimeException('Invalid authentication service.');
+        }
+
+        $user = $auth->currentUser();
+        if ($user === null) {
+            header('Location: login.php', true, $method === 'POST' ? 303 : 302);
+            exit;
+        }
+
+        $data['dashboard_user'] = [
+            'display_name' => $user['display_name'],
+            'email' => $user['email'],
+        ];
+
+        $navigationConfig = require BASE_PATH . '/config/navigation.php';
+        $roleCode = (string) $data['tournament']['role_code'];
+        $navigationService = new NavigationService(
+            new PermissionRepository(Database::connection())
+        );
+        $data['dashboard_menus'] = $navigationService->getTournamentMenus(
+            (string) $user['user_id'],
+            (string) $data['tournament']['tournament_id'],
+            $navigationConfig[$roleCode] ?? []
+        );
+
+        $data['active_menu'] = 'tournament';
+        $data['dashboard_navigation_enabled'] = true;
+
+        $brandingError = $data['error'];
+        try {
+            $data['error'] = '';
+
+            ob_start();
+            require BASE_PATH . '/app/Views/components/dashboard-header.php';
+            $dashboardHeader = (string) ob_get_clean();
+
+            ob_start();
+            require BASE_PATH . '/app/Views/components/dashboard-sidebar.php';
+            $dashboardSidebar = (string) ob_get_clean();
+        } finally {
+            $data['error'] = $brandingError;
+        }
+    }
+
+    // ======================================
+    // 11. Render Dashboard Layout
     // ======================================
 
     ob_start();
@@ -196,7 +252,7 @@ try {
 
 
     // ======================================
-    // 11. Internal Error Handling
+    // 12. Internal Error Handling
     // ======================================
 
     while (ob_get_level() > $bufferLevel) {

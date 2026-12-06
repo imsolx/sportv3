@@ -92,28 +92,26 @@
             };
         }
 
-        const expected = `${rule.width} × ${rule.height} px`;
-
         const sameRatio = width * rule.height === height * rule.width;
 
         if (!sameRatio) {
             return {
                 state: "warning",
-                message: `สัดส่วนภาพไม่ตรงตามที่แนะนำ (${expected}) ` + "รูปภาพอาจถูกตัดบางส่วน",
+                message: "สัดส่วนไม่ตรง อาจถูกตัดขอบ",
             };
         }
 
         if (width < rule.width || height < rule.height) {
             return {
                 state: "warning",
-                message: `ความละเอียดต่ำกว่าที่แนะนำ (${expected}) ` + "รูปภาพอาจไม่คมชัด",
+                message: "รูปเล็กกว่าที่แนะนำ อาจไม่คมชัด",
             };
         }
 
         if (width !== rule.width || height !== rule.height) {
             return {
                 state: "warning",
-                message: `ขนาดภาพไม่ตรงตามที่แนะนำ (${expected})`,
+                message: "ขนาดต่างจากที่แนะนำ",
             };
         }
 

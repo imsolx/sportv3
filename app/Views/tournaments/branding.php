@@ -384,8 +384,10 @@ $primaryButtonClass =
 
                     <!-- Horizontal Image Groups -->
 
-                    <div class="mt-3 flex min-w-0 flex-wrap
-                items-start gap-x-6 gap-y-4">
+                    <div class="mt-3 min-w-0 gap-x-6
+                                <?= $showForm
+                                    ? 'grid max-w-[33.5rem] grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]'
+                                    : 'flex flex-wrap items-start gap-y-4' ?>">
 
                         <?php foreach ($imageGroups as $group): ?>
 
@@ -409,7 +411,9 @@ $primaryButtonClass =
 
                             ?>
 
-                            <div class="w-64 max-w-full min-w-0">
+                            <div class="min-w-0 <?= $showForm
+                                ? 'row-span-4 mb-4 grid grid-rows-subgrid'
+                                : 'w-64 max-w-full' ?>">
 
                                 <?php if ($showForm): ?>
 

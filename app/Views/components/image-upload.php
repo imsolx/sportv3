@@ -135,31 +135,26 @@ if (!defined('BASE_PATH')) {
         data-image-mode="<?= e($mode) ?>"
         data-image-current-src="<?= e($currentImageUrl) ?>"
         data-image-has-current="<?= $hasCurrentImage ? '1' : '0' ?>"
-        class="group/upload min-w-0 space-y-3">
+        class="group/upload grid min-w-0 grid-cols-[minmax(0,1fr)]
+               <?= $mode === 'edit' ? 'row-span-4 grid-rows-subgrid' : '' ?>">
 
 
         <!-- Field Label -->
 
-        <div class="flex items-center
-                    justify-between gap-3">
+        <div class="row-start-1 min-w-0 space-y-3">
 
             <label
                 for="<?= e($inputId) ?>"
-                class="text-menu font-semibold
+                class="block text-menu font-semibold
                        text-foreground">
 
                 <?= e($label) ?>
+                <span class="ml-1 whitespace-nowrap text-caption font-normal text-muted">
+                    (ไม่บังคับ)
+                </span>
 
             </label>
 
-            <span class="shrink-0
-                         text-caption text-muted">
-
-                ไม่บังคับ
-
-            </span>
-
-        </div>
 
 
         <!-- ==================================
@@ -392,13 +387,15 @@ if (!defined('BASE_PATH')) {
         </div>
 
 
+        </div>
+
         <!-- Selected File Details -->
 
         <p
             data-image-details
             hidden
 
-            class="break-words
+            class="row-start-2 mt-3 wrap-anywhere
                    text-caption text-foreground">
         </p>
 
@@ -407,14 +404,14 @@ if (!defined('BASE_PATH')) {
              7. Validation Feedback
         =================================== -->
 
-        <div aria-live="polite">
+        <div aria-live="polite" class="row-start-3">
 
             <p
                 id="<?= e($messageId) ?>"
                 data-image-message
                 hidden
 
-                class="break-words
+                class="mt-3 break-words
                        rounded-control
                        border border-border
                        bg-background p-3
@@ -446,7 +443,7 @@ if (!defined('BASE_PATH')) {
             data-image-confirmation
             hidden
 
-            class="rounded-control
+            class="row-start-4 mt-3 rounded-control
                    border border-warning/20
                    bg-warning-soft p-3">
 
@@ -454,7 +451,7 @@ if (!defined('BASE_PATH')) {
                 for="<?= e($acknowledgementId) ?>"
 
                 class="flex cursor-pointer
-                       items-start gap-3">
+                       items-center gap-2">
 
                 <input
                     id="<?= e($acknowledgementId) ?>"
@@ -465,7 +462,7 @@ if (!defined('BASE_PATH')) {
                     data-image-acknowledgement
                     disabled
 
-                    class="mt-1 size-4 shrink-0
+                    class="size-4 shrink-0
                            cursor-pointer
                            accent-primary
                            focus-visible:outline-2
@@ -475,8 +472,7 @@ if (!defined('BASE_PATH')) {
                              leading-relaxed
                              text-foreground">
 
-                    ฉันรับทราบว่ารูปภาพอาจถูกขยาย
-                    หรือตัดขอบ และยืนยันการใช้รูปภาพนี้
+                    ยืนยันการใช้รูปนี้
 
                 </span>
 
