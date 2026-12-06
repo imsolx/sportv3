@@ -207,9 +207,17 @@ final class TournamentStaffController
                     return 'ไม่มีข้อมูลที่เปลี่ยนแปลง';
                 }
 
-                return $input['target_status'] === 'ACTIVE'
-                    ? 'เปิดใช้งานสมาชิกสำเร็จ'
-                    : 'ระงับสิทธิ์สมาชิกสำเร็จ';
+                // แสดงข้อความตามสถานะปลายทาง
+                return match ($input['target_status']) {
+
+                    'ACTIVE' => 'เปิดใช้งานสมาชิกสำเร็จ',
+
+                    'SUSPENDED' => 'ระงับสิทธิ์สมาชิกสำเร็จ',
+
+                    'REMOVED' => 'ถอนสมาชิกออกจากโครงการสำเร็จ',
+
+                    default => 'อัปเดตสถานะสมาชิกสำเร็จ',
+                };
 
 
             default:

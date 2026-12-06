@@ -123,10 +123,19 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
         <h2 id="staff-list-heading" class="sr-only">รายชื่อทีมงาน</h2>
         <form action="tournament-staff.php" method="get" class="flex min-w-0 flex-wrap items-end gap-3">
             <input type="hidden" name="tournament_id" value="<?= e($tournamentId) ?>">
-            <label class="grid w-full min-w-0 gap-2 text-menu font-medium text-foreground sm:w-auto sm:flex-1">
-                ค้นหาชื่อหรืออีเมล
-                <input type="search" name="q" value="<?= e($search) ?>" maxlength="254" class="<?= e($inputClass) ?>">
-            </label>
+            <div class="relative w-full min-w-0 sm:w-auto sm:flex-1">
+                <label for="staff-search" class="sr-only">ค้นหาชื่อหรืออีเมล</label>
+                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                   aria-hidden="true"></i>
+                <input
+                    id="staff-search"
+                    type="search"
+                    name="q"
+                    value="<?= e($search) ?>"
+                    placeholder="ค้นหาชื่อหรืออีเมล"
+                    maxlength="254"
+                    class="block min-h-11 w-full rounded-control border border-muted bg-surface py-2.5 pl-10 pr-3 text-menu text-foreground placeholder:text-muted focus-visible:outline-2 focus-visible:outline-primary">
+            </div>
             <label class="grid min-w-0 flex-1 gap-2 text-menu font-medium text-foreground sm:flex-none">
                 บทบาท
                 <select name="role_filter" class="<?= e($inputClass) ?>">
@@ -173,11 +182,14 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                             $accountActive = $member['user_status'] === 'ACTIVE';
                             $isActive = $memberStatus === 'ACTIVE';
                             $isSuspended = $memberStatus === 'SUSPENDED';
-                            // ไม่แสดง mutation controls สำหรับบทบาทคุ้มครองหรือสมาชิกที่ถูกนำออก
+                            // กำหนดคำสั่งที่สมาชิกแต่ละสถานะสามารถดำเนินการได้
                             $editable = $canManageRows && isset($roles[$memberRole]);
                             $canChangeRole = $editable && $isActive && $accountActive && count($roles) > 1;
                             $canSuspend = $editable && $isActive;
                             $canEnable = $editable && $isSuspended && $accountActive;
+
+                            // อนุญาตให้ถอนเฉพาะสมาชิก ACTIVE หรือ SUSPENDED
+                            $canRemove = $editable && ($isActive || $isSuspended);
                             ?>
                             <tr data-staff-id="<?= e($memberId) ?>">
                                 <th scope="row" class="px-4 py-3 align-middle font-medium">
@@ -191,17 +203,106 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                 </td>
                                 <?php if ($canManageRows): ?>
                                     <td class="px-4 py-3 align-middle text-right">
-                                        <?php if ($canChangeRole || $canSuspend || $canEnable): ?>
-                                            <details class="min-w-0">
-                                                <summary class="inline-flex min-h-control cursor-pointer list-none items-center justify-center gap-2 rounded-control px-3 py-2 text-menu font-medium text-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">จัดการ <i class="fa-solid fa-chevron-down text-caption" aria-hidden="true"></i></summary>
-                                                <div class="mt-3 space-y-3 text-left">
+                                        <?php if ($canChangeRole || $canSuspend || $canEnable || $canRemove): ?>
+                                            <!-- ปุ่มจัดการสมาชิกแบบ Ellipsis -->
+                                            <button
+                                                type="button"
+                                                class="inline-flex h-10 w-10 items-center justify-center rounded-control text-muted transition-colors hover:bg-nav-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                                                data-staff-manage-open
+                                                aria-haspopup="dialog"
+                                                aria-controls="staff-manage-<?= e($memberId) ?>"
+                                                aria-label="จัดการ <?= e((string) $member['display_name']) ?>"
+                                                title="จัดการสมาชิก">
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    width="22"
+                                                    height="22"
+                                                    viewBox="0 0 24 24"
+                                                    fill="currentColor"
+                                                    aria-hidden="true">
+                                                    <circle cx="12" cy="5" r="1.8" />
+                                                    <circle cx="12" cy="12" r="1.8" />
+                                                    <circle cx="12" cy="19" r="1.8" />
+                                                </svg>
+                                            </button>
+
+                                            <!-- หน้าต่างจัดการสมาชิกแยกจากตาราง -->
+                                            <dialog
+                                                id="staff-manage-<?= e($memberId) ?>"
+                                                data-staff-manage-dialog
+                                                aria-labelledby="staff-manage-heading-<?= e($memberId) ?>"
+                                                class="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-panel border border-border bg-surface p-5 text-left text-foreground backdrop:bg-foreground/40">
+                                                <div class="flex items-center justify-between gap-3">
+                                                    <h2
+                                                        id="staff-manage-heading-<?= e($memberId) ?>"
+                                                        class="text-section-title font-semibold">
+                                                        จัดการสมาชิก
+                                                    </h2>
+
+                                                    <button
+                                                        type="button"
+                                                        data-staff-manage-close
+                                                        class="inline-flex h-9 w-9 items-center justify-center rounded-control text-muted hover:bg-nav-hover focus-visible:outline-2 focus-visible:outline-primary"
+                                                        aria-label="ปิดหน้าต่าง"
+                                                        autofocus>
+                                                        <svg
+                                                            xmlns="http://www.w3.org/2000/svg"
+                                                            width="20"
+                                                            height="20"
+                                                            viewBox="0 0 24 24"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.8"
+                                                            stroke-linecap="round"
+                                                            aria-hidden="true">
+                                                            <path d="M18 6L6 18M6 6l12 12" />
+                                                        </svg>
+                                                    </button>
+                                                </div>
+
+                                                <!-- ข้อมูลสมาชิก -->
+                                                <div class="mt-4 flex items-center gap-3 border-b border-border pb-4">
+                                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                                                        <svg
+                                                            xmlns="http://www.w3.org/2000/svg"
+                                                            width="22"
+                                                            height="22"
+                                                            viewBox="0 0 24 24"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.8"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                            aria-hidden="true">
+                                                            <circle cx="12" cy="8" r="4" />
+                                                            <path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2" />
+                                                        </svg>
+                                                    </div>
+
+                                                    <div class="min-w-0">
+                                                        <p class="break-words font-medium text-foreground">
+                                                            <?= e((string) $member['display_name']) ?>
+                                                        </p>
+
+                                                        <p class="break-all text-caption text-muted">
+                                                            <?= e((string) $member['email']) ?>
+                                                        </p>
+
+                                                        <p class="mt-1 text-caption text-muted">
+                                                            <?= e((string) $member['role_name']) ?>
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <!-- คำสั่งจัดการสมาชิก -->
+                                                <div class="mt-4 space-y-3 text-left">
                                                     <?php if ($canChangeRole): ?>
-                                                        <form action="<?= e($formUrl) ?>" method="post" class="grid min-w-0 gap-3" data-staff-confirm="ยืนยันการเปลี่ยนบทบาทสมาชิกคนนี้หรือไม่">
+                                                        <form action="<?= e($formUrl) ?>" method="post" class="flex min-w-0 items-center gap-2" data-staff-confirm="ยืนยันการเปลี่ยนบทบาทสมาชิกคนนี้หรือไม่">
                                                             <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                                             <input type="hidden" name="staff_id" value="<?= e($memberId) ?>">
                                                             <input type="hidden" name="expected_role" value="<?= e($memberRole) ?>">
                                                             <input type="hidden" name="action" value="change_role">
-                                                            <select name="role_code" aria-label="บทบาทใหม่ของ <?= e((string) $member['display_name']) ?>" required class="<?= e($inputClass) ?>">
+                                                            <select name="role_code" aria-label="บทบาทใหม่ของ <?= e((string) $member['display_name']) ?>" required class="<?= e($inputClass) ?> flex-1">
                                                                 <option value="">เลือกบทบาทใหม่</option>
                                                                 <?php foreach ($roles as $code => $label): ?>
                                                                     <?php if ((string) $code !== $memberRole): ?>
@@ -209,21 +310,45 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                                     <?php endif; ?>
                                                                 <?php endforeach; ?>
                                                             </select>
-                                                            <button class="<?= e($secondaryClass) ?>" type="submit">เปลี่ยนบทบาท</button>
+                                                            <button type="submit" class="<?= e($secondaryClass) ?> w-32 shrink-0">เปลี่ยนบทบาท</button>
                                                         </form>
                                                     <?php endif; ?>
-                                                    <?php if ($canSuspend || $canEnable): ?>
-                                                        <form action="<?= e($formUrl) ?>" method="post" data-staff-confirm="<?= $canSuspend ? 'ยืนยันการระงับสมาชิกคนนี้หรือไม่' : 'ยืนยันการเปิดใช้งานสมาชิกคนนี้หรือไม่' ?>">
-                                                            <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
-                                                            <input type="hidden" name="staff_id" value="<?= e($memberId) ?>">
-                                                            <input type="hidden" name="expected_status" value="<?= e($memberStatus) ?>">
-                                                            <input type="hidden" name="target_status" value="<?= $canSuspend ? 'SUSPENDED' : 'ACTIVE' ?>">
-                                                            <input type="hidden" name="action" value="update_status">
-                                                            <button class="<?= e($canSuspend ? $dangerClass : $secondaryClass) ?> w-full" type="submit"><?= $canSuspend ? 'ระงับสมาชิก' : 'เปิดใช้งาน' ?></button>
-                                                        </form>
-                                                    <?php endif; ?>
+
+                                                    <div class="flex flex-wrap justify-end gap-2 <?= $canChangeRole ? 'border-t border-border pt-3' : '' ?>">
+                                                        <?php if ($canSuspend || $canEnable): ?>
+                                                            <form
+                                                                action="<?= e($formUrl) ?>"
+                                                                method="post"
+                                                                class="w-32 max-w-full"
+                                                                data-staff-confirm="<?= e($canSuspend
+                                                                    ? 'ระงับ ' . (string) $member['display_name'] . ' หรือไม่ สมาชิกจะเข้าโครงการไม่ได้จนกว่าจะเปิดใช้งานอีกครั้ง'
+                                                                    : 'ยืนยันการเปิดใช้งานสมาชิกคนนี้หรือไม่') ?>">
+                                                                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                                                                <input type="hidden" name="staff_id" value="<?= e($memberId) ?>">
+                                                                <input type="hidden" name="expected_status" value="<?= e($memberStatus) ?>">
+                                                                <input type="hidden" name="target_status" value="<?= $canSuspend ? 'SUSPENDED' : 'ACTIVE' ?>">
+                                                                <input type="hidden" name="action" value="update_status">
+                                                                <button class="<?= e($canSuspend ? $dangerClass : $secondaryClass) ?> w-full" type="submit"><?= $canSuspend ? 'ระงับสมาชิก' : 'เปิดใช้งาน' ?></button>
+                                                            </form>
+                                                        <?php endif; ?>
+
+                                                        <?php if ($canRemove): ?>
+                                                            <form
+                                                                action="<?= e($formUrl) ?>"
+                                                                method="post"
+                                                                class="w-32 max-w-full"
+                                                                data-staff-confirm="ยืนยันการถอน <?= e((string) $member['display_name']) ?> ออกจากโครงการหรือไม่ สมาชิกจะไม่สามารถเข้าถึงโครงการนี้ได้">
+                                                                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                                                                <input type="hidden" name="staff_id" value="<?= e($memberId) ?>">
+                                                                <input type="hidden" name="expected_status" value="<?= e($memberStatus) ?>">
+                                                                <input type="hidden" name="target_status" value="REMOVED">
+                                                                <input type="hidden" name="action" value="update_status">
+                                                                <button class="<?= e($dangerClass) ?> w-full" type="submit">ถอนสมาชิก</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                    </div>
                                                 </div>
-                                            </details>
+                                            </dialog>
                                         <?php else: ?>
                                             <span class="text-caption text-muted">—</span>
                                         <?php endif; ?>
@@ -270,5 +395,13 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     <?php endif; ?>
 </section>
 <?php if ($canAdd || $canManageRows): ?>
-    <script src="assets/js/tournament-staff.js" defer></script>
+    <?php
+    $staffScriptUrl = 'assets/js/tournament-staff.js';
+    $staffScriptPath = BASE_PATH . '/public/' . $staffScriptUrl;
+    $staffScriptVersion = is_file($staffScriptPath) ? filemtime($staffScriptPath) : false;
+    if ($staffScriptVersion !== false) {
+        $staffScriptUrl .= '?v=' . $staffScriptVersion;
+    }
+    ?>
+    <script src="<?= e($staffScriptUrl) ?>" defer></script>
 <?php endif; ?>

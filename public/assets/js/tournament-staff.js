@@ -22,9 +22,61 @@ if (staffAddDialog) {
     }
 }
 
-// คงการยืนยันก่อนเปลี่ยนบทบาท ระงับ หรือเปิดใช้งานสมาชิก
+// ==========================================
+// Staff Management Dialog
+// ==========================================
+
+// เปิดหน้าต่างจัดการสมาชิก
+document.querySelectorAll("[data-staff-manage-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+        const dialogId = button.getAttribute("aria-controls");
+        const dialog = document.getElementById(dialogId);
+
+        if (dialog instanceof HTMLDialogElement && !dialog.open) {
+            dialog.showModal();
+        }
+    });
+});
+
+// ปิดหน้าต่างจัดการสมาชิก
+document.querySelectorAll("[data-staff-manage-dialog]").forEach((dialog) => {
+    // ปิดด้วยปุ่มกากบาท
+    dialog.querySelector("[data-staff-manage-close]")?.addEventListener("click", () => {
+        dialog.close();
+    });
+
+    // ปิดเมื่อคลิกภายนอกหน้าต่าง
+    dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) {
+            return;
+        }
+
+        const rect = dialog.getBoundingClientRect();
+
+        const outside =
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom;
+
+        if (outside) {
+            dialog.close();
+        }
+    });
+});
+
+// ==========================================
+// Staff Action Confirmation
+// ==========================================
+
+// ยืนยันก่อนส่งคำสั่งไปยัง Backend
 document.addEventListener("submit", (event) => {
+    if (!(event.target instanceof HTMLFormElement)) {
+        return;
+    }
+
     const message = event.target.dataset.staffConfirm;
+
     if (message && !window.confirm(message)) {
         event.preventDefault();
     }

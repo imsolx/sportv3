@@ -147,4 +147,9 @@
         font-family: var(--font-sans);
         color: var(--color-foreground);
     }
+
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]):enabled:not([aria-disabled="true"]),
+    :where(a[href], summary, [role="button"]):not(:disabled):not([disabled]):not([aria-disabled="true"]) {
+        cursor: pointer;
+    }
 }
