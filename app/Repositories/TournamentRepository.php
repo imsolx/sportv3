@@ -79,6 +79,7 @@ final class TournamentRepository
                 t.name,
                 t.description,
                 t.status,
+                CAST(t.general_revision AS CHAR) AS general_revision,
                 t.starts_on,
                 t.ends_on,
                 t.timezone_name,
