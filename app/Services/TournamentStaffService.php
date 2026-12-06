@@ -4,17 +4,31 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Repositories\PermissionRepository;
 use App\Repositories\TournamentRepository;
+use App\Repositories\PermissionRepository;
 use App\Repositories\TournamentStaffRepository;
 use DomainException;
-use PDOException;
+
+/**
+ * หน้าที่: จัดการ Business Logic ของทีมงานภายในโครงการ
+ * ตรวจสอบบัญชี สิทธิ์ และข้อมูลก่อนส่งไปยัง Repository
+ */
 
 final class TournamentStaffService
 {
-    public const PERMISSION = 'tournament.staff.manage';
+    private const PERMISSION =
+    'tournament.staff.manage';
 
-    private const ASSIGNABLE = ['SPORT_MANAGER', 'MATCH_OFFICIAL', 'PUBLIC_RELATION'];
+    private const MANAGEABLE_ROLES = [
+        'SPORT_MANAGER',
+        'MATCH_OFFICIAL',
+        'PUBLIC_RELATION',
+    ];
+
+    private const MANAGEABLE_STATUSES = [
+        'ACTIVE',
+        'SUSPENDED',
+    ];
 
     public function __construct(
         private AuthService $auth,
@@ -23,162 +37,361 @@ final class TournamentStaffService
         private TournamentStaffRepository $staff
     ) {}
 
-    public function authorize(string $id): array
-    {
-        $user = $this->auth->currentUser();
-        if ($user === null) {
-            throw new DomainException('กรุณาเข้าสู่ระบบ', 401);
-        }
 
-        $actor = (string) $user['user_id'];
-        $tournament = $this->tournaments->findOneForUser($id, $actor);
-        if ($tournament === null || !$this->permissions->hasTournamentPermission($actor, $id, self::PERMISSION)) {
-            throw new DomainException('คุณไม่มีสิทธิ์เข้าถึงทีมงานของทัวร์นาเมนท์นี้', 403);
-        }
+    // ==========================================
+    // 1. อ่านรายการทีมงาน
+    // ==========================================
 
-        return ['user' => $user, 'tournament' => $tournament];
-    }
+    public function getForCurrentUser(
+        string $tournamentId
+    ): array {
 
-    public function listing(string $id, string $search, string $role): array
-    {
-        $roles = $this->staff->roles();
-        $role = isset($roles[$role]) ? $role : '';
+        $context = $this->getAuthorizedContext(
+            $tournamentId
+        );
+
+        $tournament = $context['tournament'];
+
+        $members = $this->staff->findAllForTournament(
+            (string) $tournament['tournament_id'],
+            $context['user_id']
+        );
 
         return [
-            'roles' => $roles,
-            'assignable_roles' => array_intersect_key($roles, array_flip(self::ASSIGNABLE)),
-            'search' => $search,
-            'role_filter' => $role,
-            'members' => $this->staff->list($id, $search, $role),
-            'counts' => $this->staff->counts($id),
+            'tournament' => $tournament,
+            'staff' => $members,
+            'can_edit' =>
+            $tournament['status'] === 'DRAFT',
+            'manageable_roles' =>
+            self::MANAGEABLE_ROLES,
         ];
     }
 
-    public function mutate(string $id, string $action, array $input): string
-    {
-        $context = $this->authorize($id);
-        $actor = (string) $context['user']['user_id'];
 
-        $this->staff->transaction(function () use ($id, $actor, $action, $input): void {
-            $status = $this->staff->lockTournamentStatus($id);
-            if ($status === null || !$this->staff->lockAuthorization($id, $actor, self::PERMISSION)) {
-                throw new DomainException('คุณไม่มีสิทธิ์จัดการทีมงานของทัวร์นาเมนท์นี้', 403);
-            }
-            if ($status !== 'DRAFT') {
-                throw new DomainException('แก้ไขทีมงานได้เฉพาะทัวร์นาเมนท์ฉบับร่าง', 409);
-            }
+    // ==========================================
+    // 2. เพิ่มสมาชิก
+    // ==========================================
 
-            if ($action === 'add') {
-                $this->add($id, $actor, $input);
-                return;
-            }
+    public function addForCurrentUser(
+        string $tournamentId,
+        array $input
+    ): string {
 
-            $this->change($id, $actor, $action, $input);
-        });
+        $context = $this->getEditableContext(
+            $tournamentId
+        );
 
-        return match ($action) {
-            'add' => 'เพิ่มทีมงานแล้ว',
-            'role' => 'เปลี่ยนบทบาทแล้ว',
-            'suspend' => 'ระงับสมาชิกแล้ว',
-            'enable' => 'เปิดใช้งานสมาชิกแล้ว',
-        };
+        $email = $this->validateEmail(
+            $input['email'] ?? null
+        );
+
+        $roleCode = $this->validateRole(
+            $input['role_code'] ?? null
+        );
+
+        return $this->staff->addStaff(
+            (string) $context['tournament']['tournament_id'],
+            $context['user_id'],
+            $email,
+            $roleCode
+        );
     }
 
-    private function add(string $id, string $actor, array $input): void
-    {
-        $role = $this->role($input);
-        $email = is_string($input['email'] ?? null) ? trim($input['email']) : '';
-        if (strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new DomainException('กรุณากรอกอีเมลให้ถูกต้อง', 422);
-        }
 
-        $userId = $this->staff->lockEligibleAccount($email);
-        if ($userId === null) {
-            throw new DomainException('ไม่พบบัญชีที่พร้อมเพิ่มเป็นทีมงานด้วยอีเมลนี้', 422);
-        }
-        if ($this->staff->isMember($id, $userId)) {
-            throw new DomainException('บัญชีนี้มีรายการสมาชิกในทัวร์นาเมนท์แล้ว', 409);
-        }
+    // ==========================================
+    // 3. เปลี่ยนบทบาทสมาชิก
+    // ==========================================
 
-        try {
-            $staffId = $this->staff->add($id, $userId, $role);
-        } catch (PDOException $error) {
-            if ((int) ($error->errorInfo[1] ?? 0) !== 1062) {
-                throw $error;
-            }
-            throw new DomainException('บัญชีนี้มีรายการสมาชิกในทัวร์นาเมนท์แล้ว', 409, $error);
-        }
+    public function changeRoleForCurrentUser(
+        string $tournamentId,
+        array $input
+    ): bool {
 
-        $this->staff->audit($id, $actor, $staffId, 'tournament.staff.added', null, [
-            'role_code' => $role,
-            'status' => 'ACTIVE',
-        ]);
+        $context = $this->getEditableContext(
+            $tournamentId
+        );
+
+        $staffId = $this->validateStaffId(
+            $input['staff_id'] ?? null
+        );
+
+        $expectedRole = $this->validateRole(
+            $input['expected_role'] ?? null
+        );
+
+        $newRole = $this->validateRole(
+            $input['role_code'] ?? null
+        );
+
+        return $this->staff->changeRole(
+            (string) $context['tournament']['tournament_id'],
+            $context['user_id'],
+            $staffId,
+            $expectedRole,
+            $newRole
+        );
     }
 
-    private function change(string $id, string $actor, string $action, array $input): void
-    {
-        $staffId = $input['staff_id'] ?? null;
-        if (!self::validId($staffId)) {
-            throw new DomainException('รหัสสมาชิกไม่ถูกต้อง', 422);
-        }
-        if (!in_array($action, ['role', 'suspend', 'enable'], true)) {
-            throw new DomainException('รายการดำเนินการไม่ถูกต้อง', 422);
-        }
 
-        $member = $this->staff->lockMember($id, $staffId);
-        if ($member === null) {
-            throw new DomainException('ไม่พบสมาชิกในทัวร์นาเมนท์นี้', 404);
-        }
-        $role = $member['role_code'];
-        $status = $member['status'];
-        if (!in_array($role, self::ASSIGNABLE, true) || !in_array($status, ['ACTIVE', 'SUSPENDED'], true)) {
-            throw new DomainException('สมาชิกนี้ไม่สามารถเปลี่ยนบทบาทหรือสถานะได้', 403);
-        }
+    // ==========================================
+    // 4. เปลี่ยนสถานะสมาชิก
+    // ==========================================
 
-        $previous = ['role_code' => $role, 'status' => $status];
-        $event = match ($action) {
-            'role' => 'tournament.staff.role_changed',
-            'suspend' => 'tournament.staff.suspended',
-            'enable' => 'tournament.staff.enabled',
-        };
+    public function updateStatusForCurrentUser(
+        string $tournamentId,
+        array $input
+    ): bool {
 
-        if ($action === 'role') {
-            $role = $this->role($input);
-        } elseif ($action === 'suspend') {
-            $status = 'SUSPENDED';
-        } else {
-            if ($member['account_status'] !== 'ACTIVE') {
-                throw new DomainException('เปิดใช้งานสมาชิกได้เมื่อบัญชีพร้อมใช้งาน', 409);
-            }
-            $status = 'ACTIVE';
-        }
+        $context = $this->getEditableContext(
+            $tournamentId
+        );
 
-        $next = ['role_code' => $role, 'status' => $status];
-        if ($next === $previous) {
-            throw new DomainException('บทบาทหรือสถานะนี้ถูกบันทึกไว้แล้ว', 409);
-        }
-        if ($action !== 'enable' && $this->staff->hasPendingWork($id, $staffId)) {
-            throw new DomainException('สมาชิกมีงานที่ได้รับมอบหมายหรือยังไม่เสร็จ กรุณาจัดการงานนั้นก่อน', 409);
-        }
+        $staffId = $this->validateStaffId(
+            $input['staff_id'] ?? null
+        );
 
-        $this->staff->update($id, $staffId, $role, $status);
-        $this->staff->audit($id, $actor, $staffId, $event, $previous, $next);
+        $expectedStatus = $this->validateStatus(
+            $input['expected_status'] ?? null
+        );
+
+        $targetStatus = $this->validateStatus(
+            $input['target_status'] ?? null
+        );
+
+        return $this->staff->updateStaffStatus(
+            (string) $context['tournament']['tournament_id'],
+            $context['user_id'],
+            $staffId,
+            $expectedStatus,
+            $targetStatus
+        );
     }
 
-    private function role(array $input): string
-    {
-        $role = $input['role'] ?? null;
-        if (!in_array($role, self::ASSIGNABLE, true) || !isset($this->staff->roles()[$role])) {
-            throw new DomainException('บทบาทนี้ไม่สามารถมอบหมายได้', 422);
+
+    // ==========================================
+    // 5. ตรวจสอบบัญชีและสิทธิ์
+    // ==========================================
+
+    private function getAuthorizedContext(
+        string $tournamentId
+    ): array {
+
+        $user = $this->auth->currentUser();
+
+        if ($user === null) {
+            throw new DomainException(
+                'กรุณาเข้าสู่ระบบ',
+                401
+            );
         }
 
-        return $role;
+        if (($user['scope'] ?? '') !== 'TOURNAMENT') {
+            throw new DomainException(
+                'บัญชีนี้ไม่มีสิทธิ์เข้าถึงพื้นที่จัดการโครงการ',
+                403
+            );
+        }
+
+        $userId = (string) ($user['user_id'] ?? '');
+
+        if (!$this->validId($userId)) {
+            throw new DomainException(
+                'ข้อมูลบัญชีไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่',
+                401
+            );
+        }
+
+        if (!$this->validId($tournamentId)) {
+            throw new DomainException(
+                'ไม่พบโครงการที่ต้องการ',
+                404
+            );
+        }
+
+        $tournament = $this->tournaments
+            ->findOneForUser(
+                $tournamentId,
+                $userId
+            );
+
+        if ($tournament === null) {
+            throw new DomainException(
+                'ไม่พบโครงการที่ต้องการ',
+                404
+            );
+        }
+
+        $allowed = $this->permissions
+            ->hasTournamentPermission(
+                $userId,
+                (string) $tournament['tournament_id'],
+                self::PERMISSION
+            );
+
+        if (!$allowed) {
+            throw new DomainException(
+                'คุณไม่มีสิทธิ์จัดการทีมงานของโครงการนี้',
+                403
+            );
+        }
+
+        return [
+            'user_id' => $userId,
+            'tournament' => $tournament,
+        ];
     }
 
-    public static function validId(mixed $id): bool
+
+    // ==========================================
+    // 6. ตรวจสอบเงื่อนไขการแก้ไข
+    // ==========================================
+
+    private function getEditableContext(
+        string $tournamentId
+    ): array {
+
+        $context = $this->getAuthorizedContext(
+            $tournamentId
+        );
+
+        if ($context['tournament']['status'] !== 'DRAFT') {
+            throw new DomainException(
+                'ขณะนี้สามารถจัดการทีมงานได้เฉพาะโครงการฉบับร่าง',
+                409
+            );
+        }
+
+        return $context;
+    }
+
+
+    // ==========================================
+    // 7. ตรวจสอบอีเมล
+    // ==========================================
+
+    private function validateEmail(
+        mixed $value
+    ): string {
+
+        if (!is_string($value)) {
+            throw new DomainException(
+                'กรุณาระบุอีเมลผู้ใช้งาน',
+                422
+            );
+        }
+
+        $email = trim($value);
+
+        if (
+            $email === ''
+            || strlen($email) > 254
+            || !filter_var(
+                $email,
+                FILTER_VALIDATE_EMAIL
+            )
+        ) {
+            throw new DomainException(
+                'รูปแบบอีเมลไม่ถูกต้อง',
+                422
+            );
+        }
+
+        return $email;
+    }
+
+
+    // ==========================================
+    // 8. ตรวจสอบบทบาท
+    // ==========================================
+
+    private function validateRole(
+        mixed $value
+    ): string {
+
+        if (
+            !is_string($value)
+            || !in_array(
+                $value,
+                self::MANAGEABLE_ROLES,
+                true
+            )
+        ) {
+            throw new DomainException(
+                'บทบาทที่ระบุไม่ถูกต้องหรือไม่ได้รับอนุญาต',
+                422
+            );
+        }
+
+        return $value;
+    }
+
+
+    // ==========================================
+    // 9. ตรวจสอบสถานะ
+    // ==========================================
+
+    private function validateStatus(
+        mixed $value
+    ): string {
+
+        if (
+            !is_string($value)
+            || !in_array(
+                $value,
+                self::MANAGEABLE_STATUSES,
+                true
+            )
+        ) {
+            throw new DomainException(
+                'สถานะสมาชิกไม่ถูกต้อง',
+                422
+            );
+        }
+
+        return $value;
+    }
+
+
+    // ==========================================
+    // 10. ตรวจสอบ Staff ID
+    // ==========================================
+
+    private function validateStaffId(
+        mixed $value
+    ): string {
+
+        if (
+            !is_string($value)
+            || !$this->validId($value)
+        ) {
+            throw new DomainException(
+                'รหัสสมาชิกไม่ถูกต้อง',
+                422
+            );
+        }
+
+        return $value;
+    }
+
+
+    // ==========================================
+    // 11. ตรวจสอบ BIGINT UNSIGNED
+    // ==========================================
+
+    private function validId(string $id): bool
     {
-        return is_string($id)
-            && preg_match('/\A[1-9][0-9]{0,19}\z/', $id) === 1
-            && (strlen($id) < 20 || strcmp($id, '18446744073709551615') <= 0);
+        return preg_match(
+            '/\A[1-9][0-9]{0,19}\z/',
+            $id
+        ) === 1
+
+            && (
+                strlen($id) < 20
+
+                || strcmp(
+                    $id,
+                    '18446744073709551615'
+                ) <= 0
+            );
     }
 }
