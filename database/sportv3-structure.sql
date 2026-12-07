@@ -39,7 +39,7 @@ CREATE TABLE `audit_logs` (
   KEY `ix_audit_actor` (`actor_user_id`,`created_at`),
   CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`user_id`),
   CONSTRAINT `fk_audit_tournament` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`tournament_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=55 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=76 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
@@ -1641,7 +1641,7 @@ CREATE TABLE `sports` (
   KEY `fk_sport_icon` (`icon_asset_id`),
   CONSTRAINT `fk_sport_icon` FOREIGN KEY (`icon_asset_id`) REFERENCES `media_assets` (`asset_id`),
   CONSTRAINT `CONSTRAINT_1` CHECK (`is_active` in (0,1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1882,7 +1882,7 @@ CREATE TABLE `tournament_sports` (
   CONSTRAINT `fk_ts_sport` FOREIGN KEY (`sport_id`) REFERENCES `sports` (`sport_id`),
   CONSTRAINT `fk_ts_tournament` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`tournament_id`),
   CONSTRAINT `CONSTRAINT_1` CHECK (`is_active` in (0,1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
@@ -1931,7 +1931,7 @@ CREATE TABLE `tournament_staff` (
   CONSTRAINT `fk_staff_tournament` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`tournament_id`),
   CONSTRAINT `fk_staff_user` FOREIGN KEY (`user_id`, `scope`) REFERENCES `users` (`user_id`, `scope`),
   CONSTRAINT `CONSTRAINT_1` CHECK (`scope` = 'TOURNAMENT')
-) ENGINE=InnoDB AUTO_INCREMENT=22 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=29 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1975,7 +1975,7 @@ CREATE TABLE `tournaments` (
   CONSTRAINT `chk_tournaments_general_revision` CHECK (`general_revision` >= 1),
   CONSTRAINT `chk_tournaments_branding_revision` CHECK (`branding_revision` >= 1),
   CONSTRAINT `chk_tournaments_status_revision` CHECK (`status_revision` >= 1)
-) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2001,7 +2001,7 @@ CREATE TABLE `user_sessions` (
   CONSTRAINT `fk_session_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`),
   CONSTRAINT `CONSTRAINT_1` CHECK (`expires_at` > `created_at`),
   CONSTRAINT `CONSTRAINT_2` CHECK (`revoked_at` is null or `revoked_at` >= `created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=71 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=76 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2026,7 +2026,7 @@ CREATE TABLE `users` (
   UNIQUE KEY `uq_user_email` (`email`),
   UNIQUE KEY `uq_user_scope` (`user_id`,`scope`),
   CONSTRAINT `chk_users_tournament_creation` CHECK (`can_create_tournament` in (0,1) and (`can_create_tournament` = 0 or `scope` = 'TOURNAMENT'))
-) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=18 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2161,6 +2161,100 @@ CREATE TABLE `venues` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Dumping routines for database 'sportv3'
+--
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 DROP PROCEDURE IF EXISTS `assert_draft_result` */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = tis620 */ ;
+/*!50003 SET character_set_results = tis620 */ ;
+/*!50003 SET collation_connection  = tis620_thai_ci */ ;
+DELIMITER ;;
+CREATE DEFINER=`root`@`localhost` PROCEDURE `assert_draft_result`(
+    IN p_result_id BIGINT UNSIGNED
+)
+    READS SQL DATA
+BEGIN
+
+    DECLARE v_status VARCHAR(20) DEFAULT NULL;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND
+        SET v_status = NULL;
+
+    SELECT status
+    INTO v_status
+
+    FROM match_results
+
+    WHERE result_id = p_result_id
+
+    FOR UPDATE;
+
+    IF v_status IS NULL OR v_status <> 'DRAFT' THEN
+
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Only draft results can be modified';
+
+    END IF;
+
+END ;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 DROP PROCEDURE IF EXISTS `assert_sport_active` */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = tis620 */ ;
+/*!50003 SET character_set_results = tis620 */ ;
+/*!50003 SET collation_connection  = tis620_thai_ci */ ;
+DELIMITER ;;
+CREATE DEFINER=`root`@`localhost` PROCEDURE `assert_sport_active`(
+    IN p_tournament_id BIGINT UNSIGNED,
+    IN p_tournament_sport_id BIGINT UNSIGNED
+)
+    READS SQL DATA
+BEGIN
+
+    DECLARE v_is_active TINYINT DEFAULT NULL;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND
+        SET v_is_active = NULL;
+
+    SELECT is_active
+    INTO v_is_active
+
+    FROM tournament_sports
+
+    WHERE tournament_id = p_tournament_id
+      AND tournament_sport_id = p_tournament_sport_id
+
+    FOR UPDATE;
+
+    IF v_is_active IS NULL OR v_is_active <> 1 THEN
+
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Tournament sport is inactive or does not exist';
+
+    END IF;
+
+END ;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+
+--
 -- Final view structure for view `v_approved_result_lines`
 --
 
@@ -2259,4 +2353,4 @@ CREATE TABLE `venues` (
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-12-07  2:54:08
+-- Dump completed on 2026-12-07 10:52:48
