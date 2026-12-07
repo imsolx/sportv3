@@ -43,9 +43,20 @@ foreach ($ids as $id) {
     }
 }
 
+$viewMode = $_GET['view'] ?? 'matrix';
+
+if (!in_array(
+    $viewMode,
+    ['master', 'matrix', 'entries'],
+    true
+)) {
+    $viewMode = 'matrix';
+}
+
 $url = 'tournament-teams.php?' . http_build_query([
     'tournament_id' => $tid,
     'tournament_sport_id' => $sid,
+    'view' => $viewMode,
 ]);
 
 $level = ob_get_level();
@@ -157,9 +168,17 @@ try {
     );
 
     // ใช้ URL ของกีฬาที่เลือกจริงสำหรับฟอร์ม
+    if (
+        $data['role_code'] !== 'OPERATION_ADMIN'
+        && $viewMode === 'master'
+    ) {
+        $viewMode = 'matrix';
+    }
+
     $formUrl = 'tournament-teams.php?' . http_build_query([
         'tournament_id' => $tid,
         'tournament_sport_id' => $data['selected_sport_id'],
+        'view' => $viewMode,
     ]);
 
     ob_start();

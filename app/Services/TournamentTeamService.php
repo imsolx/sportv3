@@ -19,7 +19,9 @@ final class TournamentTeamService
         private TournamentTeamRepository $teams
     ) {}
 
-    private function context(string $tid): array
+    private function context(
+        string $tid
+    ): array
     {
         $user = $this->auth->currentUser();
 
@@ -96,6 +98,17 @@ final class TournamentTeamService
 
         if (!is_string($action)) {
             throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
+        }
+
+        // เพิ่มทีมแบบ Matrix
+        if ($action === 'bulk_add_entries') {
+
+            return $this->executeBulkEntries(
+                $tid,
+                $this->id($sid),
+                $uid,
+                $input
+            );
         }
 
         // จัดการทีมหลัก
@@ -263,7 +276,127 @@ final class TournamentTeamService
         return 'บันทึกข้อมูลทีมที่เข้าร่วมกีฬาสำเร็จ';
     }
 
-    private function id(mixed $value): string
+    // ตรวจสอบ Batch จาก Team Assignment Matrix
+
+    private function executeBulkEntries(
+        string $tid,
+        string $sid,
+        string $uid,
+        array $input
+    ): string {
+
+        $payload = $input['entries_json'] ?? null;
+        $count = $input['entry_count'] ?? null;
+        $confirm = $input['confirm_new'] ?? '0';
+
+        if (
+            !is_string($payload)
+            || strlen($payload) > 65536
+            || !is_string($count)
+            || !preg_match('/\A[1-9][0-9]{0,2}\z/', $count)
+            || !in_array($confirm, ['0', '1'], true)
+        ) {
+            throw new DomainException(
+                'ข้อมูลการจัดทีมไม่ถูกต้อง',
+                422
+            );
+        }
+
+        try {
+
+            $entries = json_decode(
+                $payload,
+                true,
+                16,
+                JSON_THROW_ON_ERROR
+            );
+        } catch (\JsonException $e) {
+
+            throw new DomainException(
+                'รูปแบบข้อมูลทีมไม่ถูกต้อง',
+                422
+            );
+        }
+
+        if (
+            !is_array($entries)
+            || array_values($entries) !== $entries
+            || count($entries) < 1
+            || count($entries) > 200
+            || count($entries) !== (int) $count
+        ) {
+            throw new DomainException(
+                'จำนวนทีมที่เลือกไม่ถูกต้อง',
+                422
+            );
+        }
+
+        $rows = [];
+        $seen = [];
+
+        foreach ($entries as $entry) {
+
+            if (!is_array($entry)) {
+                throw new DomainException(
+                    'ข้อมูลทีมไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            $sportId = $this->id(
+                $entry['tournament_sport_id'] ?? null
+            );
+
+            $teamId = $this->id(
+                $entry['team_id'] ?? null
+            );
+
+            $code = $entry['entry_code'] ?? null;
+
+            if (
+                !is_string($code)
+                || !preg_match('/\A[A-Z]\z/', $code)
+            ) {
+                throw new DomainException(
+                    'รหัสทีมย่อยไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            $key = "$sportId:$teamId:$code";
+
+            if (isset($seen[$key])) {
+                throw new DomainException(
+                    'มีรายการทีมซ้ำในชุดข้อมูล',
+                    422
+                );
+            }
+
+            $seen[$key] = true;
+
+            $rows[] = [
+                'tournament_sport_id' => $sportId,
+                'team_id' => $teamId,
+                'entry_code' => $code,
+            ];
+        }
+
+        $inserted = $this->teams->addEntriesBatch(
+            $tid,
+            $sid,
+            $uid,
+            $rows,
+            $confirm === '1'
+        );
+
+        return 'เพิ่มทีมเข้าร่วมกีฬาเรียบร้อย '
+            . $inserted
+            . ' รายการ';
+    }
+
+    private function id(
+        mixed $value
+    ): string
     {
         if (
             !is_string($value)
@@ -279,7 +412,9 @@ final class TournamentTeamService
         return $value;
     }
 
-    private function code(mixed $value): string
+    private function code(
+        mixed $value
+    ): string
     {
         if (!is_string($value)) {
             throw new DomainException('กรุณาระบุรหัสทีม', 422);
@@ -320,7 +455,9 @@ final class TournamentTeamService
         return $value === '' ? null : $value;
     }
 
-    private function version(mixed $value): string
+    private function version(
+        mixed $value
+    ): string
     {
         if (
             !is_string($value)

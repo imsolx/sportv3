@@ -12,10 +12,58 @@ if (!defined('BASE_PATH')) {
 
 $isAdmin = $data['role_code'] === 'OPERATION_ADMIN';
 
-$canMaster = $data['can_manage_teams'];
-$canEntry = $data['can_manage_entries'];
+$showMaster = $isAdmin && $viewMode === 'master';
+$showMatrix = $viewMode === 'matrix';
+$showEntries = $viewMode === 'entries';
 
-$csrf = ($canMaster || $canEntry) ? csrf_token() : '';
+$canMaster = $showMaster
+    && $data['can_manage_teams'];
+
+$canEntry = $showEntries
+    && $data['can_manage_entries'];
+
+$canMatrix = $showMatrix
+    && $data['tournament_status'] === 'DRAFT';
+
+$csrf = ($canMaster || $canEntry || $canMatrix)
+    ? csrf_token()
+    : '';
+
+$tid = (string) $data['tournament']['tournament_id'];
+
+$sportGroups = [];
+
+foreach ($data['sports'] as $sport) {
+
+    $masterId = (string) $sport['sport_id'];
+
+    if (!isset($sportGroups[$masterId])) {
+
+        $sportGroups[$masterId] = [
+            'name' => $sport['sport_name_th'],
+            'events' => [],
+        ];
+    }
+
+    $sportGroups[$masterId]['events'][] = $sport;
+}
+
+$selectedMaster = (string) (
+    $data['sport']['sport_id'] ?? ''
+);
+
+$tabUrl = static function (
+    string $mode
+) use ($tid, $data): string {
+
+    return 'tournament-teams.php?'
+        . http_build_query([
+            'tournament_id' => $tid,
+            'tournament_sport_id' =>
+            $data['selected_sport_id'],
+            'view' => $mode,
+        ]);
+};
 
 $input = 'min-h-control w-full min-w-0 rounded-control border border-border bg-surface px-3 py-2 text-menu focus-visible:outline-2 focus-visible:outline-primary';
 
@@ -141,19 +189,23 @@ $entryFields = static function (
 };
 ?>
 
-<section class="min-w-0 space-y-5">
+<section class="min-w-0 space-y-4">
 
     <header>
+
         <h1 class="text-page-title font-semibold">
-            <?= e($data['title']) ?>
+            จัดการทีมแข่งขัน
         </h1>
+
     </header>
 
     <?php if ($data['notice'] !== ''): ?>
 
         <p role="status"
-            class="rounded-control bg-success-soft p-3 text-success">
+            class="rounded-control bg-success-soft px-4 py-3 text-menu text-success">
+
             <?= e($data['notice']) ?>
+
         </p>
 
     <?php endif; ?>
@@ -161,322 +213,201 @@ $entryFields = static function (
     <?php if ($data['error'] !== ''): ?>
 
         <p role="alert"
-            class="rounded-control bg-warning-soft p-3 text-warning">
+            class="rounded-control bg-warning-soft px-4 py-3 text-menu text-warning">
+
             <?= e($data['error']) ?>
+
         </p>
 
     <?php endif; ?>
 
 
-    <!-- =====================================
-         1. ทีมหลัก — Operation Admin
-    ====================================== -->
+    <!-- ==================================
+         1. Page Tabs
+    =================================== -->
 
-    <?php if ($isAdmin): ?>
+    <?php
 
-        <details class="rounded-card border border-border bg-surface p-4">
+    $tabs = [
+        'master' => ['ทีมหลัก', 'fa-users'],
+        'matrix' => ['จัดทีมเข้ากีฬา', 'fa-table-cells'],
+        'entries' => ['ทีมแยกตามกีฬา', 'fa-list'],
+    ];
 
-            <summary class="cursor-pointer font-semibold">
+    ?>
 
-                ทีมหลักภายในโครงการ
-                <span class="ml-2 text-menu font-normal text-muted">
-                    <?= count($data['teams']) ?> ทีม
-                </span>
+    <nav aria-label="จัดการทีม"
+        class="flex gap-1 overflow-x-auto border-b border-border">
 
-            </summary>
+        <?php foreach ($tabs as $mode => [$label, $icon]): ?>
 
-            <div class="mt-4 space-y-4">
+            <?php if ($mode === 'master' && !$isAdmin) {
+                continue;
+            } ?>
 
-                <?php if ($canMaster): ?>
+            <a href="<?= e($tabUrl($mode)) ?>"
+                <?= $mode === $viewMode ? 'aria-current="page"' : '' ?>
+                class="inline-flex min-h-control shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-menu transition-colors
+               <?= $mode === $viewMode
+                    ? 'border-primary bg-primary-soft font-medium text-primary'
+                    : 'border-transparent text-muted hover:text-foreground' ?>">
 
-                    <button type="button"
-                        data-dialog-open
-                        aria-haspopup="dialog"
-                        aria-controls="team-create"
-                        class="<?= e($primary) ?>">
-                        เพิ่มทีมหลัก
-                    </button>
+                <i class="fa-solid <?= e($icon) ?>"
+                    aria-hidden="true"></i>
 
-                <?php endif; ?>
+                <?= e($label) ?>
 
-                <?php if ($data['teams'] === []): ?>
+            </a>
 
-                    <p class="py-4 text-menu text-muted">
-                        ยังไม่มีทีมหลัก
-                    </p>
+        <?php endforeach; ?>
 
-                <?php endif; ?>
-
-                <?php foreach ($data['teams'] as $team): ?>
-
-                    <?php
-                    $teamId = (string) $team['team_id'];
-                    $active = (int) $team['is_active'] === 1;
-                    ?>
-
-                    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3">
-
-                        <div class="min-w-0">
-
-                            <p class="break-words font-medium">
-                                <?= e($team['name']) ?>
-                            </p>
-
-                            <p class="text-caption text-muted">
-                                <?= e($team['code']) ?>
-                                · <?= $active ? 'เปิดใช้งาน' : 'ปิดใช้งาน' ?>
-                            </p>
-
-                        </div>
-
-                        <?php if ($canMaster): ?>
-
-                            <div class="flex flex-wrap gap-2">
-
-                                <button type="button"
-                                    data-dialog-open
-                                    aria-haspopup="dialog"
-                                    aria-controls="team-edit-<?= e($teamId) ?>"
-                                    class="<?= e($secondary) ?>">
-                                    แก้ไข
-                                </button>
-
-                                <form method="post"
-                                    action="<?= e($formUrl) ?>"
-                                    data-confirm-title="เปลี่ยนสถานะทีมหลัก"
-                                    data-confirm-message="<?= e($team['name']) ?>"
-                                    data-confirm-label="ยืนยัน"
-                                    data-confirm-tone="primary">
-
-                                    <?php $hidden([
-                                        'action' => 'set_team_active',
-                                        'team_id' => $teamId,
-                                        'expected_updated_at' => $team['updated_at'],
-                                        'is_active' => $active ? '0' : '1',
-                                    ]); ?>
-
-                                    <button type="submit"
-                                        class="<?= e($secondary) ?>">
-                                        <?= $active ? 'ปิดใช้งาน' : 'เปิดใช้งาน' ?>
-                                    </button>
-
-                                </form>
-
-                            </div>
-
-                        <?php endif; ?>
-
-                    </div>
-
-                <?php endforeach; ?>
-
-            </div>
-
-        </details>
-
-    <?php endif; ?>
+    </nav>
 
 
-    <!-- =====================================
-         2. เลือกกีฬา
-    ====================================== -->
+    <!-- ==================================
+         2. Master Teams
+    =================================== -->
 
-    <form method="get"
-        action="tournament-teams.php"
-        class="flex flex-wrap items-end gap-3">
-
-        <input type="hidden"
-            name="tournament_id"
-            value="<?= e((string) $data['tournament']['tournament_id']) ?>">
-
-        <label class="grid w-full max-w-sm gap-2 text-menu">
-
-            รายการกีฬา
-
-            <select name="tournament_sport_id"
-                required
-                class="<?= e($input) ?>">
-
-                <?php if ($data['sports'] === []): ?>
-                    <option value="">ยังไม่มีรายการกีฬา</option>
-                <?php endif; ?>
-
-                <?php foreach ($data['sports'] as $sport): ?>
-
-                    <?php $id = (string) $sport['tournament_sport_id']; ?>
-
-                    <option value="<?= e($id) ?>"
-                        <?= $data['selected_sport_id'] === $id ? 'selected' : '' ?>>
-
-                        <?= e($sport['display_name']) ?>
-                        <?= (int) $sport['is_active'] === 0 ? ' (ปิดใช้งาน)' : '' ?>
-
-                    </option>
-
-                <?php endforeach; ?>
-
-            </select>
-
-        </label>
-
-        <?php if ($data['sports'] !== []): ?>
-
-            <button type="submit" class="<?= e($secondary) ?>">
-                แสดงทีม
-            </button>
-
-        <?php endif; ?>
-
-    </form>
-
-
-    <!-- =====================================
-         3. ทีมที่เข้าร่วมกีฬา
-    ====================================== -->
-
-    <section class="space-y-4">
+    <?php if ($showMaster): ?>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
 
-            <div>
-                <h2 class="text-section-title font-semibold">
+            <p class="text-menu text-muted">
+                ทั้งหมด <?= count($data['teams']) ?> ทีม
+            </p>
 
-                    <?= e(
-                        $data['sport']['display_name']
-                            ?? 'ทีมที่เข้าร่วมกีฬา'
-                    ) ?>
-
-                </h2>
-
-                <p class="text-caption text-muted">
-                    <?= count($data['entries']) ?> รายการ
-                </p>
-            </div>
-
-            <?php if ($canEntry && $activeTeams !== []): ?>
+            <?php if ($canMaster): ?>
 
                 <button type="button"
                     data-dialog-open
                     aria-haspopup="dialog"
-                    aria-controls="entry-create"
-                    class="<?= e($primary) ?>">
-                    เพิ่มทีมเข้าร่วมกีฬา
+                    aria-controls="team-create"
+                    class="<?= e($primary) ?> inline-flex items-center gap-2">
+
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+
+                    เพิ่มทีมหลัก
+
                 </button>
 
             <?php endif; ?>
 
         </div>
 
-        <?php if (!$canEntry): ?>
-
-            <p class="text-menu text-muted">
-                ไม่สามารถแก้ไขทีมในสถานะปัจจุบัน
-            </p>
-
-        <?php elseif ($activeTeams === []): ?>
-
-            <p class="text-menu text-muted">
-                ยังไม่มีทีมหลักที่เปิดใช้งาน
-            </p>
-
-        <?php endif; ?>
-
-        <div class="overflow-x-auto rounded-card border border-border"
+        <div class="overflow-x-auto rounded-card border border-border bg-surface"
             tabindex="0"
-            aria-label="ทีมที่เข้าร่วมกีฬา">
+            aria-label="รายชื่อทีมหลัก">
 
-            <table class="w-full min-w-[36rem] text-left text-menu">
+            <table class="w-full min-w-[30rem] table-fixed text-left text-menu">
 
                 <thead class="bg-background text-muted">
 
                     <tr>
-                        <th scope="col" class="p-3">ชื่อทีม</th>
-                        <th scope="col" class="p-3">รหัส</th>
-                        <th scope="col" class="p-3">ทีมวาง</th>
-                        <th scope="col" class="p-3">สถานะ</th>
 
-                        <?php if ($canEntry): ?>
-                            <th scope="col" class="p-3 text-right">จัดการ</th>
+                        <th scope="col" class="px-4 py-3">ชื่อทีม</th>
+
+                        <th scope="col"
+                            class="w-[20%] px-3 py-3">
+                            รหัส
+                        </th>
+
+                        <th scope="col"
+                            class="w-[22%] px-3 py-3">
+                            สถานะ
+                        </th>
+
+                        <?php if ($canMaster): ?>
+                            <th scope="col"
+                                class="w-20 px-3 py-3 text-right">
+                                จัดการ
+                            </th>
                         <?php endif; ?>
+
                     </tr>
 
                 </thead>
 
                 <tbody>
 
-                    <?php foreach ($data['entries'] as $entry): ?>
+                    <?php foreach ($data['teams'] as $team): ?>
 
                         <?php
-                        $entryId = (string) $entry['entry_id'];
-                        $entryName = $entry['display_name']
-                            ?? $entry['team_name'];
 
-                        $editable = $canEntry
-                            && (int) $entry['in_stage'] === 0
-                            && $entry['status'] !== 'DISQUALIFIED';
+                        $teamId = (string) $team['team_id'];
+                        $active = (int) $team['is_active'] === 1;
+
                         ?>
 
-                        <tr class="border-t border-border">
+                        <tr class="border-t border-border hover:bg-background/60">
 
-                            <td class="p-3">
-                                <p class="font-medium">
-                                    <?= e($entryName) ?>
-                                </p>
+                            <td class="px-4 py-3">
 
-                                <p class="text-caption text-muted">
-                                    <?= e($entry['team_name']) ?>
-                                </p>
+                                <div class="flex items-center gap-3">
+
+                                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+
+                                        <i class="fa-solid fa-shield-halved"
+                                            aria-hidden="true"></i>
+
+                                    </div>
+
+                                    <div class="min-w-0">
+
+                                        <p class="break-words font-medium">
+                                            <?= e($team['name']) ?>
+                                        </p>
+
+                                        <?php if (
+                                            !empty($team['short_name'])
+                                            && $team['short_name'] !== $team['name']
+                                        ): ?>
+
+                                            <p class="text-caption text-muted">
+                                                <?= e($team['short_name']) ?>
+                                            </p>
+
+                                        <?php endif; ?>
+
+                                    </div>
+
+                                </div>
+
                             </td>
 
-                            <td class="p-3">
-                                <?= e($entry['entry_code']) ?>
+                            <td class="break-all px-3 py-3">
+                                <?= e($team['code']) ?>
                             </td>
 
-                            <td class="p-3">
-                                <?= e((string) ($entry['seed_no'] ?? '-')) ?>
-                            </td>
+                            <td class="px-3 py-3">
 
-                            <td class="p-3">
-
-                                <span class="rounded-control px-2 py-1
-                                    <?= $entry['status'] === 'CONFIRMED'
+                                <span class="inline-flex rounded-control px-2 py-1 text-caption
+                                    <?= $active
                                         ? 'bg-success-soft text-success'
                                         : 'bg-background text-muted' ?>">
 
-                                    <?= e($statusLabels[$entry['status']]) ?>
+                                    <?= $active
+                                        ? 'เปิดใช้งาน'
+                                        : 'ปิดใช้งาน' ?>
 
                                 </span>
 
                             </td>
 
-                            <?php if ($canEntry): ?>
+                            <?php if ($canMaster): ?>
 
-                                <td class="p-3 text-right">
+                                <td class="px-3 py-3 text-right">
 
-                                    <?php if ($editable): ?>
+                                    <button type="button"
+                                        data-dialog-open
+                                        aria-haspopup="dialog"
+                                        aria-controls="team-actions-<?= e($teamId) ?>"
+                                        aria-label="<?= e('จัดการ ' . $team['name']) ?>"
+                                        class="inline-flex h-11 w-11 items-center justify-center rounded-control hover:bg-nav-hover">
 
-                                        <button type="button"
-                                            data-dialog-open
-                                            aria-haspopup="dialog"
-                                            aria-controls="entry-manage-<?= e($entryId) ?>"
-                                            class="<?= e($secondary) ?>">
+                                        <i class="fa-solid fa-ellipsis"
+                                            aria-hidden="true"></i>
 
-                                            <i class="fa-solid fa-ellipsis"
-                                                aria-hidden="true"></i>
-
-                                            <span class="sr-only">
-                                                จัดการ <?= e($entryName) ?>
-                                            </span>
-
-                                        </button>
-
-                                    <?php else: ?>
-
-                                        <span class="text-caption text-muted">
-                                            ล็อกข้อมูล
-                                        </span>
-
-                                    <?php endif; ?>
+                                    </button>
 
                                 </td>
 
@@ -486,12 +417,19 @@ $entryFields = static function (
 
                     <?php endforeach; ?>
 
-                    <?php if ($data['entries'] === []): ?>
+                    <?php if ($data['teams'] === []): ?>
 
                         <tr>
-                            <td colspan="<?= $canEntry ? 5 : 4 ?>"
-                                class="p-10 text-center text-muted">
-                                ยังไม่มีทีมเข้าร่วมกีฬานี้
+                            <td colspan="<?= $canMaster ? 4 : 3 ?>"
+                                class="py-14 text-center">
+
+                                <i class="fa-solid fa-users mb-3 text-2xl text-muted"
+                                    aria-hidden="true"></i>
+
+                                <p class="font-medium">
+                                    ยังไม่มีทีมหลัก
+                                </p>
+
                             </td>
                         </tr>
 
@@ -503,11 +441,441 @@ $entryFields = static function (
 
         </div>
 
-    </section>
+    <?php else: ?>
+
+
+        <!-- ==================================
+             3. Sport Filters
+        =================================== -->
+
+        <div class="flex flex-wrap items-end gap-3">
+
+            <form method="get"
+                action="tournament-teams.php"
+                class="w-full sm:w-64">
+
+                <input type="hidden"
+                    name="tournament_id"
+                    value="<?= e($tid) ?>">
+
+                <input type="hidden"
+                    name="view"
+                    value="<?= e($viewMode) ?>">
+
+                <label class="grid gap-1.5 text-menu">
+
+                    ชนิดกีฬา
+
+                    <select name="tournament_sport_id"
+                        onchange="this.form.requestSubmit()"
+                        <?= $sportGroups === [] ? 'disabled' : '' ?>
+                        class="<?= e($input) ?>">
+
+                        <?php if ($sportGroups === []): ?>
+                            <option value="">ไม่พบรายการกีฬา</option>
+                        <?php endif; ?>
+
+                        <?php foreach ($sportGroups as $id => $group): ?>
+
+                            <option
+                                value="<?= e((string) $group['events'][0]['tournament_sport_id']) ?>"
+                                <?= $selectedMaster === (string) $id ? 'selected' : '' ?>>
+
+                                <?= e($group['name']) ?>
+
+                            </option>
+
+                        <?php endforeach; ?>
+
+                    </select>
+
+                </label>
+
+                <noscript>
+                    <button type="submit"
+                        class="<?= e($secondary) ?> mt-2">
+                        แสดงข้อมูล
+                    </button>
+                </noscript>
+
+            </form>
+
+
+            <?php if ($showEntries && $data['matrix_sports'] !== []): ?>
+
+                <form method="get"
+                    action="tournament-teams.php"
+                    class="w-full sm:w-64">
+
+                    <input type="hidden"
+                        name="tournament_id"
+                        value="<?= e($tid) ?>">
+
+                    <input type="hidden"
+                        name="view"
+                        value="entries">
+
+                    <label class="grid gap-1.5 text-menu">
+
+                        รายการแข่งขัน
+
+                        <select name="tournament_sport_id"
+                            onchange="this.form.requestSubmit()"
+                            class="<?= e($input) ?>">
+
+                            <?php foreach ($data['matrix_sports'] as $sport): ?>
+
+                                <?php $sid = (string) $sport['tournament_sport_id']; ?>
+
+                                <option value="<?= e($sid) ?>"
+                                    <?= $data['selected_sport_id'] === $sid
+                                        ? 'selected' : '' ?>>
+
+                                    <?= e($sport['display_name']) ?>
+
+                                </option>
+
+                            <?php endforeach; ?>
+
+                        </select>
+
+                    </label>
+
+                    <noscript>
+                        <button type="submit"
+                            class="<?= e($secondary) ?> mt-2">
+                            แสดงทีม
+                        </button>
+                    </noscript>
+
+                </form>
+
+            <?php endif; ?>
+
+
+            <?php if ($showMatrix): ?>
+
+                <label class="grid w-full gap-1.5 text-menu sm:max-w-xs">
+
+                    ค้นหาทีม
+
+                    <input type="search"
+                        id="matrix-search"
+                        placeholder="ชื่อหรือรหัสทีม"
+                        class="<?= e($input) ?>">
+
+                </label>
+
+            <?php endif; ?>
+
+            <?php if ($canEntry && $activeTeams !== []): ?>
+
+                <button type="button"
+                    data-dialog-open
+                    aria-haspopup="dialog"
+                    aria-controls="entry-create"
+                    class="<?= e($primary) ?> ml-auto inline-flex items-center gap-2">
+
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+
+                    เพิ่มทีมเข้าร่วม
+
+                </button>
+
+            <?php endif; ?>
+
+        </div>
+
+
+        <!-- ==================================
+             4. Team Assignment Matrix
+        =================================== -->
+
+        <?php if ($showMatrix): ?>
+
+            <?php require BASE_PATH
+                . '/app/Views/tournaments/team-matrix.php'; ?>
+
+        <?php endif; ?>
+
+
+        <!-- ==================================
+             5. Teams by Sport Event
+        =================================== -->
+
+        <?php if ($showEntries): ?>
+
+            <div class="flex flex-wrap items-center gap-2 text-menu">
+
+                <span class="font-medium">
+                    ทั้งหมด <?= count($data['entries']) ?> รายการ
+                </span>
+
+                <span class="text-muted">·</span>
+
+                <span class="text-success">
+
+                    ยืนยันแล้ว <?= count(array_filter(
+                                    $data['entries'],
+                                    static fn(array $entry): bool =>
+                                    $entry['status'] === 'CONFIRMED'
+                                )) ?>
+
+                </span>
+
+            </div>
+
+            <?php if (!$canEntry && $data['sport'] !== null): ?>
+
+                <p class="text-caption text-muted">
+                    แสดงข้อมูลในโหมดอ่านอย่างเดียว
+                </p>
+
+            <?php endif; ?>
+
+            <div class="overflow-x-auto rounded-card border border-border"
+                tabindex="0"
+                aria-label="ทีมที่เข้าร่วมกีฬา">
+
+                <table class="w-full min-w-[34rem] table-fixed text-left text-menu">
+
+                    <thead class="bg-background text-muted">
+
+                        <tr>
+
+                            <th scope="col" class="px-4 py-3">
+                                ชื่อทีม
+                            </th>
+
+                            <th scope="col" class="w-[12%] px-3 py-3">
+                                รหัส
+                            </th>
+
+                            <th scope="col" class="w-[12%] px-3 py-3">
+                                ทีมวาง
+                            </th>
+
+                            <th scope="col" class="w-[22%] px-3 py-3">
+                                สถานะ
+                            </th>
+
+                            <?php if ($canEntry): ?>
+
+                                <th scope="col"
+                                    class="w-20 px-3 py-3 text-right">
+                                    จัดการ
+                                </th>
+
+                            <?php endif; ?>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        <?php foreach ($data['entries'] as $entry): ?>
+
+                            <?php
+
+                            $entryId = (string) $entry['entry_id'];
+
+                            $entryName = $entry['display_name']
+                                ?? $entry['team_name'];
+
+                            $editable = $canEntry
+                                && (int) $entry['in_stage'] === 0
+                                && $entry['status'] !== 'DISQUALIFIED';
+
+                            $statusClass = match ($entry['status']) {
+                                'CONFIRMED' =>
+                                'bg-success-soft text-success',
+                                'REGISTERED' =>
+                                'bg-warning-soft text-warning',
+                                'DISQUALIFIED' =>
+                                'bg-danger-soft text-danger',
+                                default =>
+                                'bg-background text-muted',
+                            };
+
+                            ?>
+
+                            <tr class="border-t border-border hover:bg-background/60">
+
+                                <td class="px-4 py-3">
+
+                                    <p class="break-words font-medium">
+                                        <?= e($entryName) ?>
+                                    </p>
+
+                                    <?php if ($entryName !== $entry['team_name']): ?>
+
+                                        <p class="text-caption text-muted">
+                                            <?= e($entry['team_name']) ?>
+                                        </p>
+
+                                    <?php endif; ?>
+
+                                </td>
+
+                                <td class="break-all px-3 py-3">
+                                    <?= e($entry['entry_code']) ?>
+                                </td>
+
+                                <td class="px-3 py-3">
+                                    <?= e((string) ($entry['seed_no'] ?? '-')) ?>
+                                </td>
+
+                                <td class="px-3 py-3">
+
+                                    <span class="inline-flex rounded-control px-2 py-1 text-caption <?= e($statusClass) ?>">
+
+                                        <?= e($statusLabels[$entry['status']]) ?>
+
+                                    </span>
+
+                                </td>
+
+                                <?php if ($canEntry): ?>
+
+                                    <td class="px-3 py-3 text-right">
+
+                                        <?php if ($editable): ?>
+
+                                            <button type="button"
+                                                data-dialog-open
+                                                aria-haspopup="dialog"
+                                                aria-controls="entry-manage-<?= e($entryId) ?>"
+                                                aria-label="<?= e('จัดการ ' . $entryName) ?>"
+                                                class="inline-flex h-11 w-11 items-center justify-center rounded-control hover:bg-nav-hover">
+
+                                                <i class="fa-solid fa-ellipsis"
+                                                    aria-hidden="true"></i>
+
+                                            </button>
+
+                                        <?php else: ?>
+
+                                            <i class="fa-solid fa-lock text-muted"
+                                                aria-label="ล็อกข้อมูล"></i>
+
+                                        <?php endif; ?>
+
+                                    </td>
+
+                                <?php endif; ?>
+
+                            </tr>
+
+                        <?php endforeach; ?>
+
+                        <?php if ($data['entries'] === []): ?>
+
+                            <tr>
+                                <td colspan="<?= $canEntry ? 5 : 4 ?>"
+                                    class="py-14 text-center text-menu text-muted">
+
+                                    ยังไม่มีทีมเข้าร่วมรายการนี้
+
+                                </td>
+                            </tr>
+
+                        <?php endif; ?>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        <?php endif; ?>
+
+    <?php endif; ?>
 
 </section>
 
 <?php
+
+
+if ($canMaster) {
+
+    foreach ($data['teams'] as $team) {
+
+        $teamId = (string) $team['team_id'];
+        $active = (int) $team['is_active'] === 1;
+
+        $dialog = [
+            'id' => 'team-actions-' . $teamId,
+            'title' => $team['name'],
+            'size' => 'sm',
+            'show_close' => true,
+            'backdrop_close' => true,
+
+            'render' => static function () use (
+                $team,
+                $teamId,
+                $active,
+                $formUrl,
+                $hidden,
+                $secondary
+            ): void {
+?>
+
+            <div class="grid gap-2">
+
+                <button type="button"
+                    data-dialog-open
+                    aria-controls="team-edit-<?= e($teamId) ?>"
+                    class="<?= e($secondary) ?> flex items-center gap-3 text-left">
+
+                    <i class="fa-solid fa-pen"
+                        aria-hidden="true"></i>
+
+                    แก้ไขข้อมูลทีม
+
+                </button>
+
+                <form method="post"
+                    action="<?= e($formUrl) ?>"
+                    data-confirm-title="เปลี่ยนสถานะทีม"
+                    data-confirm-message="<?= e($team['name']) ?>"
+                    data-confirm-label="ยืนยัน"
+                    data-confirm-tone="primary">
+
+                    <?php $hidden([
+                        'action' => 'set_team_active',
+                        'team_id' => $teamId,
+                        'expected_updated_at' =>
+                        $team['updated_at'],
+                        'is_active' => $active ? '0' : '1',
+                    ]); ?>
+
+                    <button type="submit"
+                        class="<?= e($secondary) ?> flex w-full items-center gap-3 text-left">
+
+                        <i class="fa-solid <?= $active
+                                                ? 'fa-ban' : 'fa-check' ?>"
+                            aria-hidden="true"></i>
+
+                        <?= $active
+                            ? 'ปิดใช้งาน'
+                            : 'เปิดใช้งาน' ?>
+
+                    </button>
+
+                </form>
+
+            </div>
+
+        <?php
+            },
+        ];
+
+        require BASE_PATH
+            . '/app/Views/components/dialog.php';
+    }
+}
+
 
 // ==========================================
 // 4. Dialog เพิ่มและแก้ไขทีมหลัก
@@ -550,7 +918,7 @@ if ($canMaster) {
                 $secondary,
                 $primary
             ): void {
-?>
+        ?>
 
             <form method="post"
                 action="<?= e($formUrl) ?>"
@@ -828,5 +1196,13 @@ if ($canMaster || $canEntry):
     <script src="assets/js/dialog.js?v=<?= (int) filemtime(
                                             BASE_PATH . '/public/assets/js/dialog.js'
                                         ) ?>" defer></script>
+
+<?php endif; ?>
+
+<?php if ($showMatrix): ?>
+
+    <script src="assets/js/team-matrix.js?v=<?= (int) filemtime(
+                                                BASE_PATH . '/public/assets/js/team-matrix.js'
+                                            ) ?>" defer></script>
 
 <?php endif; ?>

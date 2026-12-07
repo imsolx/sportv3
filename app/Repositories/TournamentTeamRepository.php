@@ -15,7 +15,9 @@ use Throwable;
  */
 final class TournamentTeamRepository
 {
-    public function __construct(private PDO $pdo) {}
+    public function __construct(
+        private PDO $pdo
+    ) {}
 
     private function query(
         string $sql,
@@ -28,7 +30,9 @@ final class TournamentTeamRepository
         return $stmt;
     }
 
-    private function transaction(callable $operation): mixed
+    private function transaction(
+        callable $operation
+    ): mixed
     {
         if ($this->pdo->inTransaction()) {
             throw new RuntimeException('Unexpected transaction.');
@@ -160,8 +164,13 @@ final class TournamentTeamRepository
                 $isAdmin =
                     $actor['role_code'] === 'OPERATION_ADMIN';
 
-                $sql = "SELECT *
+                $sql = "SELECT
+                            ts.*,
+                            ms.name_th AS sport_name_th,
+                            ms.code AS sport_code
                         FROM tournament_sports ts
+                        JOIN sports ms
+                        ON ms.sport_id = ts.sport_id
                         WHERE ts.tournament_id = ?";
 
                 $params = [$tid];
@@ -181,7 +190,7 @@ final class TournamentTeamRepository
                 }
 
                 $sports = $this->query(
-                    $sql . ' ORDER BY display_name',
+                    $sql . ' ORDER BY ms.name_th, ts.display_name',
                     $params
                 )->fetchAll(PDO::FETCH_ASSOC);
 
@@ -227,7 +236,52 @@ final class TournamentTeamRepository
                     [$tid, $selected]
                 )->fetchAll(PDO::FETCH_ASSOC);
 
+                // อ่านรายการแข่งขันทุกประเภทของชนิดกีฬาที่เลือก
+                $matrixSports = [];
+
+                if ($sport !== null) {
+
+                    $matrixSports = array_values(array_filter(
+                        $sports,
+                        static fn(array $item): bool =>
+                            (string) $item['sport_id']
+                            === (string) $sport['sport_id']
+                    ));
+                }
+
+                $matrixEntries = [];
+
+                if ($matrixSports !== []) {
+
+                    $sportIds = array_map(
+                        'strval',
+                        array_column(
+                            $matrixSports,
+                            'tournament_sport_id'
+                        )
+                    );
+
+                    $placeholders = implode(
+                        ',',
+                        array_fill(0, count($sportIds), '?')
+                    );
+
+                    $matrixEntries = $this->query(
+                        "SELECT tournament_sport_id,
+                team_id,
+                entry_code,
+                status
+         FROM team_sport_entries
+         WHERE tournament_id = ?
+           AND tournament_sport_id IN ($placeholders)
+         ORDER BY entry_code",
+                        array_merge([$tid], $sportIds)
+                    )->fetchAll(PDO::FETCH_ASSOC);
+                }
+
                 return [
+                    'matrix_sports' => $matrixSports,
+                    'matrix_entries' => $matrixEntries,
                     'role_code' => $actor['role_code'],
                     'tournament_status' => $actor['status'],
                     'sports' => $sports,
@@ -684,6 +738,169 @@ final class TournamentTeamRepository
                         ]
                     );
                 }
+            }
+        );
+    }
+
+    // ==========================================
+    // 3.1 เพิ่มทีมหลายรายการใน Transaction เดียว
+    // ==========================================
+
+    public function addEntriesBatch(
+        string $tid,
+        string $anchorSid,
+        string $uid,
+        array $rows,
+        bool $confirm
+    ): int {
+
+        if (count($rows) < 1 || count($rows) > 200) {
+            throw new DomainException(
+                'เพิ่มทีมได้ครั้งละ 1–200 รายการ',
+                422
+            );
+        }
+
+        return $this->transaction(
+            function () use (
+                $tid,
+                $anchorSid,
+                $uid,
+                $rows,
+                $confirm
+            ): int {
+
+                $actor = $this->guard($tid, $uid);
+
+                if ($actor['status'] !== 'DRAFT') {
+                    throw new DomainException(
+                        'โครงการไม่ได้อยู่ในสถานะฉบับร่าง',
+                        409
+                    );
+                }
+
+                $anchor = $this->sportScope(
+                    $tid,
+                    $anchorSid,
+                    $actor
+                );
+
+                $masterId = (string) $anchor['sport_id'];
+
+                $status = $confirm
+                    ? 'CONFIRMED'
+                    : 'REGISTERED';
+
+                $inserted = 0;
+                $checkedSports = [];
+                $checkedTeams = [];
+
+                foreach ($rows as $row) {
+
+                    $sid = $row['tournament_sport_id'];
+                    $teamId = $row['team_id'];
+                    $code = $row['entry_code'];
+
+                    // ตรวจสอบสิทธิ์ทุกประเภทการแข่งขัน
+                    if (!isset($checkedSports[$sid])) {
+
+                        $sport = $this->sportScope(
+                            $tid,
+                            $sid,
+                            $actor
+                        );
+
+                        if (
+                            (string) $sport['sport_id']
+                            !== $masterId
+                        ) {
+                            throw new DomainException(
+                                'รายการกีฬาไม่อยู่ในกลุ่มที่เลือก',
+                                422
+                            );
+                        }
+
+                        if (
+                            (int) $sport['is_active'] !== 1
+                            || $sport['competition_status']
+                            !== 'PREPARING'
+                        ) {
+                            throw new DomainException(
+                                'รายการกีฬาไม่พร้อมให้เพิ่มทีม',
+                                409
+                            );
+                        }
+
+                        $checkedSports[$sid] = true;
+                    }
+
+                    // ตรวจสอบทีมหลัก
+                    if (!isset($checkedTeams[$teamId])) {
+
+                        $team = $this->query(
+                            "SELECT team_id
+                             FROM teams
+                             WHERE tournament_id = ?
+                               AND team_id = ?
+                               AND is_active = 1
+                             FOR UPDATE",
+                            [$tid, $teamId]
+                        )->fetchColumn();
+
+                        if ($team === false) {
+                            throw new DomainException(
+                                'ไม่พบทีมหลักที่เปิดใช้งาน',
+                                422
+                            );
+                        }
+
+                        $checkedTeams[$teamId] = true;
+                    }
+
+                    // ไม่สร้างรหัสทีมใหม่แทนรหัสที่ซ้ำ
+                    $this->assertEntryCode(
+                        $tid,
+                        $sid,
+                        $teamId,
+                        $code
+                    );
+
+                    $this->query(
+                        "INSERT INTO team_sport_entries (
+                            tournament_id,
+                            tournament_sport_id,
+                            team_id,
+                            entry_code,
+                            status
+                         ) VALUES (?, ?, ?, ?, ?)",
+                        [
+                            $tid,
+                            $sid,
+                            $teamId,
+                            $code,
+                            $status,
+                        ]
+                    );
+
+                    $entryId = (string) $this->pdo->lastInsertId();
+
+                    $this->audit(
+                        $tid,
+                        $uid,
+                        'tournament.team.entry.added',
+                        'team_sport_entries',
+                        $entryId,
+                        null,
+                        $row + [
+                            'status' => $status,
+                            'source' => 'BULK_MATRIX',
+                        ]
+                    );
+
+                    $inserted++;
+                }
+
+                return $inserted;
             }
         );
     }
