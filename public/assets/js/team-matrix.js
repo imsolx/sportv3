@@ -1,6 +1,10 @@
 /**
- * Team Assignment Matrix
- * จัดการรายการที่เลือกบน Client ก่อนส่ง POST
+ * Simplified Team Assignment Matrix
+ *
+ * - หนึ่งปุ่มต่อช่อง
+ * - เลือกจำนวนทีมผ่าน Dialog
+ * - เก็บรายการใหม่ก่อนบันทึก
+ * - ไม่แก้ไขหรือลบทีมที่มีอยู่แล้ว
  */
 
 (() => {
@@ -18,6 +22,10 @@
 
     const search = document.querySelector("#matrix-search");
 
+    const dialog = document.querySelector("#matrix-quantity-dialog");
+
+    const quantity = dialog?.querySelector("[data-matrix-quantity]");
+
     const payload = form.querySelector("[data-matrix-payload]");
     const countInput = form.querySelector("[data-matrix-count]");
     const totalLabel = form.querySelector("[data-matrix-total]");
@@ -26,17 +34,15 @@
     const errorBox = form.querySelector("[data-matrix-error]");
 
     const MAX = 200;
+
+    const state = new Map(cells.map((cell) => [cell, 0]));
+
+    let activeCell = null;
     let submitting = false;
-
-    const state = new Map();
-
-    cells.forEach((cell) => {
-        state.set(cell, 0);
-    });
 
     const freeCodes = (cell) => cell.dataset.free.split(",").filter(Boolean);
 
-    const total = () => Array.from(state.values()).reduce((sum, n) => sum + n, 0);
+    const total = () => Array.from(state.values()).reduce((sum, value) => sum + value, 0);
 
     function showError(message = "") {
         if (!errorBox) return;
@@ -45,58 +51,69 @@
         errorBox.hidden = message === "";
     }
 
-    function visibleColumnCells(eventId) {
+    // ==========================================
+    // 1. เลือกทีมใหม่ทั้งคอลัมน์
+    // ==========================================
+
+    function availableColumnCells(eventId) {
         return cells.filter(
             (cell) =>
                 cell.dataset.event === eventId &&
                 cell.dataset.empty === "1" &&
+                state.get(cell) === 0 &&
                 !cell.closest("[data-matrix-row]").hidden,
         );
     }
+
+    // ==========================================
+    // 2. อัปเดตการแสดงผล
+    // ==========================================
 
     function render() {
         const selected = total();
 
         cells.forEach((cell) => {
-            const quantity = state.get(cell);
-            const codes = freeCodes(cell);
+            const count = state.get(cell);
 
-            const checkbox = cell.querySelector("[data-pick]");
-            const minus = cell.querySelector("[data-minus]");
-            const plus = cell.querySelector("[data-plus]");
+            const pendingLabel = cell.querySelector("[data-pending-label]");
 
-            checkbox.checked = quantity > 0;
+            pendingLabel.hidden = count === 0;
 
-            checkbox.disabled = quantity === 0 && selected >= MAX;
+            pendingLabel.textContent = count > 0 ? `เพิ่มใหม่ ${count} ทีม` : "";
 
-            minus.disabled = quantity <= 0;
+            cell.classList.toggle("bg-primary-soft", count > 0);
 
-            plus.disabled = quantity >= codes.length || selected >= MAX;
+            cell.setAttribute(
+                "aria-label",
+                `${cell.dataset.teamName} — ` +
+                    `${cell.dataset.eventName} ` +
+                    `มีอยู่ ${cell.dataset.existing} ทีม ` +
+                    `เลือกเพิ่ม ${count} ทีม`,
+            );
 
-            cell.querySelector("[data-quantity]").textContent = String(quantity);
-
-            cell.querySelector("[data-new-codes]").textContent =
-                quantity > 0 ? "เพิ่ม " + codes.slice(0, quantity).join(", ") : "";
+            cell.disabled = !dialog;
         });
 
-        columns.forEach((column) => {
-            const group = visibleColumnCells(column.dataset.columnSelect);
+        columns.forEach((button) => {
+            const available = availableColumnCells(button.dataset.columnSelect);
 
-            const checked = group.filter((cell) => state.get(cell) > 0).length;
+            button.disabled = available.length === 0;
 
-            column.disabled = group.length === 0;
-
-            column.checked = group.length > 0 && checked === group.length;
-
-            column.indeterminate = checked > 0 && checked < group.length;
+            button.title = `เพิ่มหนึ่งทีมให้ ${available.length} ทีมหลัก ` + "ที่ยังไม่มีรายการในผลค้นหาปัจจุบัน";
         });
 
         if (totalLabel) {
-            totalLabel.textContent = `เลือกเพิ่ม ${selected} รายการ`;
+            totalLabel.textContent = `เลือกเพิ่ม ${selected} ทีม`;
         }
 
         if (saveButton) {
-            saveButton.disabled = selected === 0 || selected > MAX;
+            saveButton.disabled = selected === 0 || selected > MAX || submitting;
+
+            saveButton.textContent = submitting
+                ? "กำลังบันทึก..."
+                : selected > 0
+                  ? `บันทึก ${selected} ทีม`
+                  : "บันทึกการจัดทีม";
         }
 
         if (clearButton) {
@@ -104,77 +121,119 @@
         }
     }
 
-    function setQuantity(cell, next) {
+    // ==========================================
+    // 3. เปิด Dialog เลือกจำนวนทีม
+    // ==========================================
+
+    function openQuantity(cell) {
+        if (!dialog || !quantity) return;
+
+        activeCell = cell;
+
         showError();
 
         const current = state.get(cell);
-        const max = freeCodes(cell).length;
 
-        next = Math.max(0, Math.min(next, max));
+        const remaining = MAX - total() + current;
 
-        if (total() - current + next > MAX) {
-            showError("เพิ่มทีมได้ครั้งละไม่เกิน 200 รายการ");
+        const maximum = Math.min(freeCodes(cell).length, remaining);
 
-            render();
+        dialog.querySelector("[data-matrix-team-name]").textContent = cell.dataset.teamName;
+
+        dialog.querySelector("[data-matrix-event-name]").textContent = cell.dataset.eventName;
+
+        dialog.querySelector("[data-matrix-existing-count]").textContent = `${cell.dataset.existing} ทีม`;
+
+        quantity.replaceChildren();
+
+        for (let i = 0; i <= maximum; i++) {
+            const option = document.createElement("option");
+
+            option.value = String(i);
+
+            option.textContent = i === 0 ? "ไม่เพิ่มทีม" : `${i} ทีม`;
+
+            quantity.append(option);
+        }
+
+        quantity.value = String(current > 0 ? current : Math.min(1, maximum));
+
+        dialog.showModal();
+
+        quantity.focus();
+    }
+
+    cells.forEach((cell) => {
+        cell.addEventListener("click", () => {
+            openQuantity(cell);
+        });
+    });
+
+    // ยืนยันจำนวนที่เลือกเฉพาะช่องนี้
+
+    dialog?.querySelector("[data-matrix-apply]").addEventListener("click", () => {
+        if (!activeCell || !quantity) return;
+
+        const next = Number(quantity.value);
+        const current = state.get(activeCell);
+
+        if (
+            !Number.isInteger(next) ||
+            next < 0 ||
+            next > freeCodes(activeCell).length ||
+            total() - current + next > MAX
+        ) {
             return;
         }
 
-        state.set(cell, next);
+        state.set(activeCell, next);
 
         render();
-    }
 
-    // เลือกทีม เพิ่มทีมย่อย และลดจำนวนทีมที่กำลังเลือก
-
-    cells.forEach((cell) => {
-        cell.querySelector("[data-pick]").addEventListener("change", (event) => {
-            setQuantity(cell, event.target.checked ? Math.max(1, state.get(cell)) : 0);
-        });
-
-        cell.querySelector("[data-plus]").addEventListener("click", () => {
-            setQuantity(cell, state.get(cell) + 1);
-        });
-
-        cell.querySelector("[data-minus]").addEventListener("click", () => {
-            setQuantity(cell, state.get(cell) - 1);
-        });
+        dialog.close();
     });
 
-    // เลือกพร้อมกันทั้งคอลัมน์
-    // เฉพาะทีมที่ยังไม่มีรายการเดิมและอยู่ในผลค้นหาปัจจุบัน
+    dialog?.querySelector("[data-matrix-cancel]").addEventListener("click", () => {
+        dialog.close();
+    });
 
-    columns.forEach((column) => {
-        column.addEventListener("change", () => {
+    // คืน Focus ให้ปุ่มเดิมเมื่อปิด Dialog
+
+    dialog?.addEventListener("close", () => {
+        const previousCell = activeCell;
+
+        activeCell = null;
+
+        previousCell?.focus();
+    });
+
+    // ==========================================
+    // 4. เพิ่มหลายทีมพร้อมกันทั้งคอลัมน์
+    // ==========================================
+
+    columns.forEach((button) => {
+        button.addEventListener("click", () => {
             showError();
 
-            const group = visibleColumnCells(column.dataset.columnSelect);
+            const available = availableColumnCells(button.dataset.columnSelect);
 
-            if (column.checked) {
-                const additional = group.filter((cell) => state.get(cell) === 0).length;
+            if (total() + available.length > MAX) {
+                showError("เพิ่มได้สูงสุด 200 ทีมต่อครั้ง " + "กรุณาแบ่งบันทึกเป็นชุด");
 
-                if (total() + additional > MAX) {
-                    showError("จำนวนที่เลือกเกิน 200 รายการ");
-
-                    render();
-                    return;
-                }
-
-                group.forEach((cell) => {
-                    if (state.get(cell) === 0) {
-                        state.set(cell, 1);
-                    }
-                });
-            } else {
-                group.forEach((cell) => {
-                    state.set(cell, 0);
-                });
+                return;
             }
+
+            available.forEach((cell) => {
+                state.set(cell, 1);
+            });
 
             render();
         });
     });
 
-    // ค้นหาทีมโดยไม่ล้างรายการที่เลือกไว้
+    // ==========================================
+    // 5. ค้นหาทีม
+    // ==========================================
 
     search?.addEventListener("input", () => {
         const keyword = search.value.trim().toLocaleLowerCase("th");
@@ -188,7 +247,9 @@
         render();
     });
 
-    // ล้างเฉพาะรายการใหม่ ไม่แก้ข้อมูลในฐานข้อมูล
+    // ==========================================
+    // 6. ล้างเฉพาะรายการที่ยังไม่บันทึก
+    // ==========================================
 
     clearButton?.addEventListener("click", () => {
         cells.forEach((cell) => {
@@ -196,30 +257,37 @@
         });
 
         showError();
+
         render();
     });
 
-    // สร้าง POST Payload
-    // ส่ง ID เป็น String เพื่อรองรับ BIGINT UNSIGNED
+    // ==========================================
+    // 7. ส่งข้อมูลให้ Backend เดิม
+    // ==========================================
 
     form.addEventListener("submit", (event) => {
+        if (submitting) {
+            event.preventDefault();
+            return;
+        }
+
         const entries = [];
 
         cells.forEach((cell) => {
-            const quantity = state.get(cell);
+            const count = state.get(cell);
 
-            const codes = freeCodes(cell).slice(0, quantity);
-
-            codes.forEach((code) => {
-                entries.push({
-                    tournament_sport_id: cell.dataset.event,
-                    team_id: cell.dataset.team,
-                    entry_code: code,
+            freeCodes(cell)
+                .slice(0, count)
+                .forEach((code) => {
+                    entries.push({
+                        tournament_sport_id: cell.dataset.event,
+                        team_id: cell.dataset.team,
+                        entry_code: code,
+                    });
                 });
-            });
         });
 
-        if (entries.length < 1 || entries.length > MAX) {
+        if (entries.length === 0 || entries.length > MAX) {
             event.preventDefault();
 
             showError("กรุณาเลือกทีมก่อนบันทึก");
@@ -228,26 +296,23 @@
         }
 
         payload.value = JSON.stringify(entries);
+
         countInput.value = String(entries.length);
 
         submitting = true;
 
-        if (saveButton) {
-            saveButton.disabled = true;
-            saveButton.textContent = "กำลังบันทึก...";
-        }
+        render();
     });
 
-    // เตือนเมื่อออกจากหน้าทั้งที่ยังไม่ได้บันทึก
+    // เตือนก่อนออกจากหน้าที่มีรายการยังไม่บันทึก
 
     window.addEventListener("beforeunload", (event) => {
         if (!submitting && total() > 0) {
             event.preventDefault();
+
             event.returnValue = "";
         }
     });
-
-    // รองรับกรณีกด Back กลับมาจาก Browser Cache
 
     window.addEventListener("pageshow", (event) => {
         if (event.persisted) {

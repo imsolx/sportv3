@@ -203,6 +203,7 @@ final class TournamentTeamService
         if (!in_array($action, [
             'add_entry',
             'update_entry',
+            'rename_entry',
             'set_entry_status',
         ], true)) {
             throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
@@ -227,6 +228,21 @@ final class TournamentTeamService
                 $input['expected_updated_at'] ?? null
             );
         }
+
+        if ($action === 'rename_entry') {
+
+            $data['display_name'] = $this->text(
+                $input['display_name'] ?? '',
+                160
+            );
+        }
+        if ($action === 'rename_entry') {
+
+            $data['display_name'] = $this->text(
+                $input['display_name'] ?? '',
+                160
+            );
+        } else
 
         if ($action === 'set_entry_status') {
 

@@ -89,19 +89,9 @@ $hasEditable = in_array(true, $editableSports, true);
 
         </p>
 
-        <div class="flex items-center gap-2 text-caption text-muted">
-
-            <i class="fa-solid fa-circle-check text-success"
-                aria-hidden="true"></i>
-
-            มีทีมอยู่แล้ว
-
-            <i class="fa-solid fa-square-check ml-2 text-primary"
-                aria-hidden="true"></i>
-
-            เลือกเพิ่ม
-
-        </div>
+        <p class="text-caption text-muted">
+            กดช่องรายการแข่งขันเพื่อเพิ่มทีม
+        </p>
 
     </div>
 
@@ -178,10 +168,7 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                 <p class="whitespace-normal break-words font-medium">
 
-                                    <?= e(
-                                        $sport['category_label']
-                                            ?? $sport['display_name']
-                                    ) ?>
+                                    <?= e($sport['display_name']) ?>
 
                                 </p>
 
@@ -193,15 +180,15 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                 <?php if ($editableSports[$sid]): ?>
 
-                                    <label class="mt-2 inline-flex items-center gap-2 text-caption font-normal text-muted">
+                                    <button
+                                        type="button"
+                                        data-column-select="<?= e($sid) ?>"
+                                        disabled
+                                        class="mt-2 min-h-9 rounded-control px-2 text-caption font-medium text-primary hover:bg-primary-soft disabled:opacity-40">
 
-                                        <input type="checkbox"
-                                            data-column-select="<?= e($sid) ?>"
-                                            class="h-4 w-4 accent-primary">
+                                        เพิ่มทุกทีมใหม่
 
-                                        เลือกทีมที่แสดง
-
-                                    </label>
+                                    </button>
 
                                 <?php else: ?>
 
@@ -269,9 +256,16 @@ $hasEditable = in_array(true, $editableSports, true);
                                             <?= e($team['name']) ?>
                                         </p>
 
-                                        <p class="text-caption font-normal text-muted">
-                                            <?= e($team['code']) ?>
-                                        </p>
+                                        <?php if (
+                                            !empty($team['short_name'])
+                                            && $team['short_name'] !== $team['name']
+                                        ): ?>
+
+                                            <p class="text-caption font-normal text-muted">
+                                                <?= e($team['short_name']) ?>
+                                            </p>
+
+                                        <?php endif; ?>
 
                                     </div>
 
@@ -336,93 +330,93 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                 ?>
 
-                                <td class="border-b border-r border-border px-2 py-3 text-center align-middle">
 
-                                    <div class="space-y-1.5">
+                                <td class="border-b border-r border-border px-3 py-3 text-center align-middle">
 
-                                        <?php if ($activeCodes !== []): ?>
+                                    <div class="space-y-1">
 
-                                            <div class="flex flex-wrap items-center justify-center gap-1 text-caption text-success">
+                                        <?php if ($editable): ?>
 
-                                                <i class="fa-solid fa-circle-check"
-                                                    aria-hidden="true"></i>
+                                            <button
+                                                type="button"
+                                                data-matrix-cell
+                                                data-team="<?= e($teamId) ?>"
+                                                data-team-name="<?= e($team['name']) ?>"
+                                                data-event="<?= e($sid) ?>"
+                                                data-event-name="<?= e($sport['display_name']) ?>"
+                                                data-existing="<?= count($activeEntries) ?>"
+                                                data-free="<?= e(implode(',', $freeCodes)) ?>"
+                                                data-empty="<?= $existing === [] ? '1' : '0' ?>"
+                                                aria-label="<?= e('เพิ่มทีม ' . $label) ?>"
+                                                aria-haspopup="dialog"
+                                                aria-controls="matrix-quantity-dialog"
+                                                disabled
+                                                class="mx-auto flex min-h-control w-full flex-col items-center justify-center gap-1 rounded-control border border-border px-3 py-2 text-menu hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
 
-                                                <?= e(implode(', ', $activeCodes)) ?>
+                                                <?php if (count($activeEntries) > 0): ?>
+
+                                                    <span class="font-medium">
+
+                                                        <?= count($activeEntries) ?> ทีม
+
+                                                    </span>
+
+                                                    <span class="text-caption text-primary">
+                                                        เพิ่มอีก
+                                                    </span>
+
+                                                <?php else: ?>
+
+                                                    <span class="inline-flex items-center gap-2 text-primary">
+
+                                                        <i class="fa-solid fa-plus"
+                                                            aria-hidden="true"></i>
+
+                                                        เพิ่มทีม
+
+                                                    </span>
+
+                                                <?php endif; ?>
+
+                                                <span data-pending-label
+                                                    hidden
+                                                    class="text-caption font-medium text-primary">
+                                                </span>
+
+                                            </button>
+
+                                        <?php else: ?>
+
+                                            <div class="py-2 text-menu">
+
+                                                <?= count($activeEntries) > 0
+                                                    ? count($activeEntries) . ' ทีม'
+                                                    : '—' ?>
 
                                             </div>
+
+                                            <p class="text-caption text-muted">
+
+                                                <?= $editableSports[$sid]
+                                                    ? 'เต็มจำนวน'
+                                                    : 'อ่านอย่างเดียว' ?>
+
+                                            </p>
 
                                         <?php endif; ?>
 
                                         <?php if ($historyCount > 0): ?>
 
                                             <p class="text-caption text-muted">
-
-                                                มีประวัติ <?= $historyCount ?> ทีม
-
+                                                ถอนหรือตัดสิทธิ์ <?= $historyCount ?> ทีม
                                             </p>
-
-                                        <?php endif; ?>
-
-                                        <?php if ($editable): ?>
-
-                                            <div data-matrix-cell
-                                                data-team="<?= e($teamId) ?>"
-                                                data-event="<?= e($sid) ?>"
-                                                data-free="<?= e(implode(',', $freeCodes)) ?>"
-                                                data-empty="<?= $existing === [] ? '1' : '0' ?>"
-                                                class="flex flex-col items-center gap-1">
-
-                                                <div class="flex items-center justify-center gap-1">
-
-                                                    <input type="checkbox"
-                                                        data-pick
-                                                        aria-label="<?= e('เพิ่มทีม ' . $label) ?>"
-                                                        class="h-5 w-5 accent-primary">
-
-                                                    <button type="button"
-                                                        data-minus
-                                                        disabled
-                                                        aria-label="<?= e('ลดจำนวนทีม ' . $label) ?>"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-nav-hover disabled:opacity-25">
-
-                                                        <i class="fa-solid fa-minus"
-                                                            aria-hidden="true"></i>
-
-                                                    </button>
-
-                                                    <span data-quantity
-                                                        class="min-w-5 tabular-nums text-caption text-primary">
-
-                                                        0
-
-                                                    </span>
-
-                                                    <button type="button"
-                                                        data-plus
-                                                        aria-label="<?= e('เพิ่มจำนวนทีม ' . $label) ?>"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-control text-primary hover:bg-primary-soft disabled:opacity-25">
-
-                                                        <i class="fa-solid fa-plus"
-                                                            aria-hidden="true"></i>
-
-                                                    </button>
-
-                                                </div>
-
-                                                <span data-new-codes
-                                                    class="text-caption text-primary"></span>
-
-                                            </div>
-
-                                        <?php elseif ($activeCodes === []): ?>
-
-                                            <span class="text-muted">—</span>
 
                                         <?php endif; ?>
 
                                     </div>
 
                                 </td>
+
 
                             <?php endforeach; ?>
 
@@ -465,9 +459,10 @@ $hasEditable = in_array(true, $editableSports, true);
                         <input type="checkbox"
                             name="confirm_new"
                             value="1"
+                            checked
                             class="h-4 w-4 accent-primary">
 
-                        ยืนยันทีมที่เพิ่มทันที
+                        ยืนยันทีมใหม่ทันที
 
                     </label>
 
@@ -504,6 +499,96 @@ $hasEditable = in_array(true, $editableSports, true);
 
         <?php endif; ?>
 
+
     </form>
 
 </section>
+
+<?php
+
+// Shared Dialog สำหรับเลือกจำนวนทีมใหม่
+
+if ($hasEditable) {
+
+    $dialog = [
+        'id' => 'matrix-quantity-dialog',
+        'title' => 'เพิ่มทีมเข้าร่วม',
+        'size' => 'md',
+        'show_close' => false,
+        'backdrop_close' => false,
+
+        'render' => static function () use (
+            $input,
+            $primary,
+            $secondary
+        ): void {
+?>
+
+        <div class="space-y-4">
+
+            <div class="space-y-1">
+
+                <p data-matrix-team-name
+                    class="break-words font-medium">
+                </p>
+
+                <p data-matrix-event-name
+                    class="text-menu text-muted">
+                </p>
+
+            </div>
+
+            <div class="rounded-control bg-background p-3">
+
+                <p class="text-menu text-muted">
+                    ทีมที่เข้าร่วมอยู่แล้ว
+                </p>
+
+                <p data-matrix-existing-count
+                    class="mt-1 text-section-title font-semibold">
+                    0 ทีม
+                </p>
+
+            </div>
+
+            <label class="grid gap-2 text-menu">
+
+                จำนวนทีมที่จะเพิ่มใหม่
+
+                <select data-matrix-quantity
+                    class="<?= e($input) ?>">
+                </select>
+
+            </label>
+
+            <p class="text-caption text-muted">
+                ระบบสร้างชื่อและรหัสทีมย่อยภายในให้อัตโนมัติ
+                โดยไม่เปลี่ยนแปลงทีมเดิม
+            </p>
+
+            <div class="flex justify-end gap-2">
+
+                <button type="button"
+                    data-matrix-cancel
+                    class="<?= e($secondary) ?>">
+                    ยกเลิก
+                </button>
+
+                <button type="button"
+                    data-matrix-apply
+                    class="<?= e($primary) ?>">
+                    ตกลง
+                </button>
+
+            </div>
+
+        </div>
+
+<?php
+        },
+    ];
+
+    require BASE_PATH
+        . '/app/Views/components/dialog.php';
+}
+?>

@@ -608,6 +608,60 @@ final class TournamentTeamRepository
                     );
                 }
 
+                if ($action === 'rename_entry') {
+
+                    if (!in_array(
+                        $entry['status'],
+                        ['REGISTERED', 'CONFIRMED'],
+                        true
+                    )) {
+                        throw new DomainException(
+                            'ไม่สามารถแก้ไขชื่อทีมในสถานะปัจจุบัน',
+                            409
+                        );
+                    }
+
+                    $stmt = $this->query(
+                        "UPDATE team_sport_entries
+                        SET display_name = ?
+                        WHERE tournament_id = ?
+                        AND tournament_sport_id = ?
+                        AND entry_id = ?",
+                        [
+                            $input['display_name'],
+                            $tid,
+                            $sid,
+                            $entryId,
+                        ]
+                    );
+                } elseif ($action === 'rename_entry') {
+
+                    if (!in_array(
+                        $entry['status'],
+                        ['REGISTERED', 'CONFIRMED'],
+                        true
+                    )) {
+                        throw new DomainException(
+                            'ไม่สามารถแก้ไขชื่อทีมในสถานะปัจจุบัน',
+                            409
+                        );
+                    }
+
+                    $stmt = $this->query(
+                        "UPDATE team_sport_entries
+         SET display_name = ?
+         WHERE tournament_id = ?
+           AND tournament_sport_id = ?
+           AND entry_id = ?",
+                        [
+                            $input['display_name'],
+                            $tid,
+                            $sid,
+                            $entryId,
+                        ]
+                    );
+                } else
+
                 if ($action === 'update_entry') {
 
                     if (!in_array(

@@ -73,9 +73,9 @@ $secondary = 'min-h-control rounded-control border border-border px-3 py-2 text-
 
 $statusLabels = [
     'REGISTERED' => 'รอยืนยัน',
-    'CONFIRMED' => 'ยืนยันแล้ว',
-    'WITHDRAWN' => 'ถอนทีม',
-    'DISQUALIFIED' => 'ตัดสิทธิ์',
+    'CONFIRMED' => 'พร้อมแข่งขัน',
+    'WITHDRAWN' => 'ถอนทีมแล้ว',
+    'DISQUALIFIED' => 'ถูกตัดสิทธิ์',
 ];
 
 $activeTeams = array_filter(
@@ -298,46 +298,48 @@ $teamFields = static function (
 
 
 // ฟอร์มทีมที่เข้าร่วมกีฬา
-$entryFields = static function (
-    array $entry = []
-) use ($input): void {
-?>
+// ==========================================
+// ชื่อทีมสำหรับแสดงผล
+// ==========================================
 
-    <div class="grid gap-3 sm:grid-cols-2">
+$entryCounts = [];
 
-        <label class="grid gap-2 text-menu">
-            รหัสทีมย่อย
+foreach ($data['entries'] as $entry) {
 
-            <input name="entry_code"
-                maxlength="40"
-                required
-                value="<?= e($entry['entry_code'] ?? 'A') ?>"
-                class="<?= e($input) ?>">
-        </label>
+    $teamId = (string) $entry['team_id'];
 
-        <label class="grid gap-2 text-menu">
-            ชื่อที่ใช้แข่งขัน (ไม่บังคับ)
+    $entryCounts[$teamId] =
+        ($entryCounts[$teamId] ?? 0) + 1;
+}
 
-            <input name="display_name"
-                maxlength="160"
-                value="<?= e($entry['display_name'] ?? '') ?>"
-                class="<?= e($input) ?>">
-        </label>
+$defaultEntryName = static function (
+    array $entry
+) use ($entryCounts): string {
 
-        <label class="grid gap-2 text-menu">
-            หมายเลขทีมวาง (ไม่บังคับ)
+    $teamId = (string) $entry['team_id'];
 
-            <input type="number"
-                name="seed_no"
-                min="1"
-                max="999999"
-                value="<?= e((string) ($entry['seed_no'] ?? '')) ?>"
-                class="<?= e($input) ?>">
-        </label>
+    $name = $entry['team_name'];
 
-    </div>
+    // แสดงรหัสต่อท้ายเฉพาะเมื่อมีหลายทีมย่อย
+    if (($entryCounts[$teamId] ?? 0) > 1) {
 
-<?php
+        $name .= ' ' . $entry['entry_code'];
+    }
+
+    return $name;
+};
+
+$getEntryName = static function (
+    array $entry
+) use ($defaultEntryName): string {
+
+    $custom = trim(
+        (string) ($entry['display_name'] ?? '')
+    );
+
+    return $custom !== ''
+        ? $custom
+        : $defaultEntryName($entry);
 };
 ?>
 
@@ -715,7 +717,7 @@ $entryFields = static function (
 
                     <input type="search"
                         id="matrix-search"
-                        placeholder="ชื่อหรือรหัสทีม"
+                        placeholder="ชื่อทีมหรือชื่อย่อ"
                         class="<?= e($input) ?>">
 
                 </label>
@@ -724,17 +726,14 @@ $entryFields = static function (
 
             <?php if ($canEntry && $activeTeams !== []): ?>
 
-                <button type="button"
-                    data-dialog-open
-                    aria-haspopup="dialog"
-                    aria-controls="entry-create"
+                <a href="<?= e($tabUrl('matrix')) ?>"
                     class="<?= e($primary) ?> ml-auto inline-flex items-center gap-2">
 
                     <i class="fa-solid fa-plus" aria-hidden="true"></i>
 
-                    เพิ่มทีมเข้าร่วม
+                    จัดทีมเข้ากีฬา
 
-                </button>
+                </a>
 
             <?php endif; ?>
 
@@ -769,11 +768,11 @@ $entryFields = static function (
 
                 <span class="text-success">
 
-                    ยืนยันแล้ว <?= count(array_filter(
-                                    $data['entries'],
-                                    static fn(array $entry): bool =>
-                                    $entry['status'] === 'CONFIRMED'
-                                )) ?>
+                    พร้อมแข่งขัน <?= count(array_filter(
+                                        $data['entries'],
+                                        static fn(array $entry): bool =>
+                                        $entry['status'] === 'CONFIRMED'
+                                    )) ?>
 
                 </span>
 
@@ -801,13 +800,7 @@ $entryFields = static function (
                                 ชื่อทีม
                             </th>
 
-                            <th scope="col" class="w-[12%] px-3 py-3">
-                                รหัส
-                            </th>
 
-                            <th scope="col" class="w-[12%] px-3 py-3">
-                                ทีมวาง
-                            </th>
 
                             <th scope="col" class="w-[22%] px-3 py-3">
                                 สถานะ
@@ -834,8 +827,13 @@ $entryFields = static function (
 
                             $entryId = (string) $entry['entry_id'];
 
-                            $entryName = $entry['display_name']
-                                ?? $entry['team_name'];
+                            $entryName = $getEntryName($entry);
+
+                            $entryColor = (string) ($entry['color_hex'] ?? '');
+
+                            if (!preg_match('/\A#[0-9A-Fa-f]{6}\z/', $entryColor)) {
+                                $entryColor = '#64748B';
+                            }
 
                             $editable = $canEntry
                                 && (int) $entry['in_stage'] === 0
@@ -858,27 +856,42 @@ $entryFields = static function (
 
                                 <td class="px-4 py-3">
 
-                                    <p class="break-words font-medium">
-                                        <?= e($entryName) ?>
-                                    </p>
+                                    <div class="flex items-center gap-3">
 
-                                    <?php if ($entryName !== $entry['team_name']): ?>
+                                        <!-- รองรับตำแหน่งโลโก้ทีมในอนาคต -->
 
-                                        <p class="text-caption text-muted">
-                                            <?= e($entry['team_name']) ?>
-                                        </p>
+                                        <div
+                                            style="background-color: <?= e($entryColor) ?>"
+                                            class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-control text-white">
 
-                                    <?php endif; ?>
+                                            <i class="fa-solid fa-shield-halved"
+                                                aria-hidden="true"></i>
+
+                                        </div>
+
+                                        <div class="min-w-0">
+
+                                            <p class="break-words font-medium">
+                                                <?= e($entryName) ?>
+                                            </p>
+
+                                            <?php if (
+                                                $entryName !== $defaultEntryName($entry)
+                                            ): ?>
+
+                                                <p class="break-words text-caption text-muted">
+                                                    <?= e($entry['team_name']) ?>
+                                                </p>
+
+                                            <?php endif; ?>
+
+                                        </div>
+
+                                    </div>
 
                                 </td>
 
-                                <td class="break-all px-3 py-3">
-                                    <?= e($entry['entry_code']) ?>
-                                </td>
 
-                                <td class="px-3 py-3">
-                                    <?= e((string) ($entry['seed_no'] ?? '-')) ?>
-                                </td>
 
                                 <td class="px-3 py-3">
 
@@ -926,7 +939,7 @@ $entryFields = static function (
                         <?php if ($data['entries'] === []): ?>
 
                             <tr>
-                                <td colspan="<?= $canEntry ? 5 : 4 ?>"
+                                <td colspan="<?= $canEntry ? 3 : 2 ?>"
                                     class="py-14 text-center text-menu text-muted">
 
                                     ยังไม่มีทีมเข้าร่วมรายการนี้
@@ -1130,84 +1143,9 @@ if ($canMaster) {
     }
 }
 
-// ==========================================
-// 5. Dialog เพิ่มทีมเข้าร่วมกีฬา
-// ==========================================
-
-if ($canEntry && $activeTeams !== []) {
-
-    $dialog = [
-        'id' => 'entry-create',
-        'title' => 'เพิ่มทีมเข้าร่วมกีฬา',
-        'size' => 'lg',
-        'show_close' => false,
-
-        'render' => static function () use (
-            $activeTeams,
-            $formUrl,
-            $hidden,
-            $entryFields,
-            $input,
-            $secondary,
-            $primary
-        ): void {
-        ?>
-
-        <form method="post"
-            action="<?= e($formUrl) ?>"
-            class="space-y-4">
-
-            <?php $hidden(['action' => 'add_entry']); ?>
-
-            <label class="grid gap-2 text-menu">
-
-                ทีมหลัก
-
-                <select name="team_id"
-                    required
-                    class="<?= e($input) ?>">
-
-                    <option value="">เลือกทีม</option>
-
-                    <?php foreach ($activeTeams as $team): ?>
-
-                        <option value="<?= e((string) $team['team_id']) ?>">
-                            <?= e($team['name']) ?>
-                        </option>
-
-                    <?php endforeach; ?>
-
-                </select>
-
-            </label>
-
-            <?php $entryFields(); ?>
-
-            <div class="flex justify-end gap-2">
-
-                <button type="button"
-                    data-dialog-close
-                    class="<?= e($secondary) ?>">
-                    ยกเลิก
-                </button>
-
-                <button type="submit" class="<?= e($primary) ?>">
-                    เพิ่มทีม
-                </button>
-
-            </div>
-
-        </form>
-
-        <?php
-        },
-    ];
-
-    require BASE_PATH . '/app/Views/components/dialog.php';
-}
 
 // ==========================================
-// 6. Dialog จัดการรายการทีมในกีฬา
+// Team Entry Action Menu
 // ==========================================
 
 if ($canEntry) {
@@ -1223,133 +1161,307 @@ if ($canEntry) {
 
         $entryId = (string) $entry['entry_id'];
 
+        $entryName = $getEntryName($entry);
+
+        $canRename = in_array(
+            $entry['status'],
+            ['REGISTERED', 'CONFIRMED'],
+            true
+        );
+
+        $targets = match ($entry['status']) {
+
+            'REGISTERED' => [
+                'CONFIRMED' => [
+                    'ยืนยันทีม',
+                    'fa-check',
+                    'primary',
+                ],
+                'WITHDRAWN' => [
+                    'ถอนทีม',
+                    'fa-right-from-bracket',
+                    'danger',
+                ],
+            ],
+
+            'CONFIRMED' => [
+                'REGISTERED' => [
+                    'กลับเป็นรอยืนยัน',
+                    'fa-clock',
+                    'primary',
+                ],
+                'WITHDRAWN' => [
+                    'ถอนทีม',
+                    'fa-right-from-bracket',
+                    'danger',
+                ],
+            ],
+
+            'WITHDRAWN' => [
+                'REGISTERED' => [
+                    'นำทีมกลับเข้าร่วม',
+                    'fa-rotate-left',
+                    'primary',
+                ],
+            ],
+
+            default => [],
+        };
+
+        if ($isAdmin && $canRename) {
+
+            $targets['DISQUALIFIED'] = [
+                'ตัดสิทธิ์ทีม',
+                'fa-ban',
+                'danger',
+            ];
+        }
+
+        // ==================================
+        // 1. Action Menu
+        // ==================================
+
         $dialog = [
             'id' => 'entry-manage-' . $entryId,
-            'title' => $entry['display_name'] ?? $entry['team_name'],
-            'size' => 'lg',
+
+            'title' => $entryName,
+
+            'description' =>
+            $statusLabels[$entry['status']],
+
+            'size' => 'sm',
+
             'show_close' => true,
+
+            'backdrop_close' => true,
 
             'render' => static function () use (
                 $entry,
                 $entryId,
-                $hidden,
-                $entryFields,
-                $isAdmin,
+                $entryName,
+                $canRename,
+                $targets,
                 $formUrl,
+                $hidden
+            ): void {
+        ?>
+
+            <div class="space-y-1">
+
+                <?php if ($canRename): ?>
+
+                    <button
+                        type="button"
+                        data-dialog-open
+                        aria-haspopup="dialog"
+                        aria-controls="entry-rename-<?= e($entryId) ?>"
+                        class="flex min-h-control w-full items-center gap-3 rounded-control px-3 py-2 text-left text-menu hover:bg-nav-hover">
+
+                        <i class="fa-solid fa-pen w-5 text-muted"
+                            aria-hidden="true"></i>
+
+                        แก้ไขชื่อทีม
+
+                    </button>
+
+                <?php endif; ?>
+
+                <?php foreach (
+                    $targets as $target => $option
+                ): ?>
+
+                    <?php
+
+                    [$label, $icon, $tone] = $option;
+
+                    $detail = match ($target) {
+
+                        'WITHDRAWN' =>
+                        'ทีมนี้จะไม่ถูกนำไปจัดการแข่งขันใหม่',
+
+                        'DISQUALIFIED' =>
+                        'ทีมจะถูกตัดสิทธิ์และไม่สามารถคืนสถานะผ่านเมนูนี้ได้',
+
+                        'CONFIRMED' =>
+                        'ทีมจะพร้อมสำหรับการจัดการแข่งขัน',
+
+                        default =>
+                        'ระบบจะปรับสถานะเป็นรอยืนยัน',
+                    };
+
+                    ?>
+
+                    <form
+                        method="post"
+                        action="<?= e($formUrl) ?>"
+                        data-confirm-title="<?= e($label) ?>"
+                        data-confirm-message="<?= e($entryName) ?>"
+                        data-confirm-detail="<?= e($detail) ?>"
+                        data-confirm-label="<?= e($label) ?>"
+                        data-confirm-tone="<?= e($tone) ?>">
+
+                        <?php $hidden([
+                            'action' =>
+                            'set_entry_status',
+
+                            'entry_id' =>
+                            $entryId,
+
+                            'expected_updated_at' =>
+                            $entry['updated_at'],
+
+                            'status' =>
+                            $target,
+                        ]); ?>
+
+                        <button
+                            type="submit"
+                            class="flex min-h-control w-full items-center gap-3 rounded-control px-3 py-2 text-left text-menu
+                                    <?= $tone === 'danger'
+                                        ? 'text-danger hover:bg-danger-soft'
+                                        : 'hover:bg-nav-hover' ?>">
+
+                            <i class="fa-solid <?= e($icon) ?> w-5"
+                                aria-hidden="true"></i>
+
+                            <?= e($label) ?>
+
+                        </button>
+
+                    </form>
+
+                <?php endforeach; ?>
+
+            </div>
+
+        <?php
+            },
+        ];
+
+        require BASE_PATH
+            . '/app/Views/components/dialog.php';
+
+
+        // ==================================
+        // 2. Rename Team Form
+        // ==================================
+
+        if (!$canRename) {
+            continue;
+        }
+
+        $defaultName = $defaultEntryName($entry);
+
+        $dialog = [
+            'id' => 'entry-rename-' . $entryId,
+
+            'title' => 'แก้ไขชื่อทีม',
+
+            'description' =>
+            $data['sport']['display_name'] ?? '',
+
+            'size' => 'md',
+
+            'show_close' => false,
+
+            'backdrop_close' => false,
+
+            'render' => static function () use (
+                $entry,
+                $entryId,
+                $defaultName,
+                $formUrl,
+                $hidden,
+                $input,
                 $primary,
                 $secondary
             ): void {
         ?>
 
-            <div class="space-y-4">
+            <form
+                method="post"
+                action="<?= e($formUrl) ?>"
+                class="space-y-4">
 
-                <?php if (in_array(
-                    $entry['status'],
-                    ['REGISTERED', 'CONFIRMED'],
-                    true
-                )): ?>
+                <?php $hidden([
+                    'action' =>
+                    'rename_entry',
 
-                    <form method="post"
-                        action="<?= e($formUrl) ?>"
-                        class="space-y-4">
+                    'entry_id' =>
+                    $entryId,
 
-                        <?php $hidden([
-                            'action' => 'update_entry',
-                            'entry_id' => $entryId,
-                            'expected_updated_at' =>
-                            $entry['updated_at'],
-                        ]); ?>
+                    'expected_updated_at' =>
+                    $entry['updated_at'],
+                ]); ?>
 
-                        <?php $entryFields($entry); ?>
+                <div class="space-y-1">
 
-                        <div class="flex justify-end">
-                            <button type="submit"
-                                class="<?= e($primary) ?>">
-                                บันทึกรายละเอียด
-                            </button>
-                        </div>
+                    <p class="text-caption text-muted">
+                        ทีมหลัก
+                    </p>
 
-                    </form>
-
-                <?php endif; ?>
-
-                <div class="grid gap-2">
-
-                    <?php
-
-                    $targets = match ($entry['status']) {
-
-                        'REGISTERED' => [
-                            'CONFIRMED' => 'ยืนยันทีม',
-                            'WITHDRAWN' => 'ถอนทีม',
-                        ],
-
-                        'CONFIRMED' => [
-                            'REGISTERED' => 'กลับเป็นรอยืนยัน',
-                            'WITHDRAWN' => 'ถอนทีม',
-                        ],
-
-                        'WITHDRAWN' => [
-                            'REGISTERED' => 'นำทีมกลับเข้าร่วม',
-                        ],
-
-                        default => [],
-                    };
-
-                    if (
-                        $isAdmin
-                        && in_array(
-                            $entry['status'],
-                            ['REGISTERED', 'CONFIRMED'],
-                            true
-                        )
-                    ) {
-                        $targets['DISQUALIFIED'] = 'ตัดสิทธิ์ทีม';
-                    }
-
-                    foreach ($targets as $target => $label):
-
-                    ?>
-
-                        <form method="post"
-                            action="<?= e($formUrl) ?>"
-                            data-confirm-title="<?= e($label) ?>"
-                            data-confirm-message="ยืนยันการเปลี่ยนสถานะทีมนี้หรือไม่"
-                            data-confirm-label="ยืนยัน"
-                            data-confirm-tone="<?= in_array(
-                                                    $target,
-                                                    ['WITHDRAWN', 'DISQUALIFIED'],
-                                                    true
-                                                ) ? 'danger' : 'primary' ?>">
-
-                            <?php $hidden([
-                                'action' => 'set_entry_status',
-                                'entry_id' => $entryId,
-                                'expected_updated_at' =>
-                                $entry['updated_at'],
-                                'status' => $target,
-                            ]); ?>
-
-                            <button type="submit"
-                                class="w-full <?= e($secondary) ?>">
-                                <?= e($label) ?>
-                            </button>
-
-                        </form>
-
-                    <?php endforeach; ?>
+                    <p class="break-words text-menu font-medium">
+                        <?= e($entry['team_name']) ?>
+                    </p>
 
                 </div>
 
-            </div>
+                <label class="grid gap-2 text-menu">
+
+                    <span class="font-medium">
+                        ชื่อที่ใช้แข่งขัน
+                    </span>
+
+                    <input
+                        type="text"
+                        name="display_name"
+                        maxlength="160"
+                        autofocus
+                        placeholder="<?= e($defaultName) ?>"
+                        value="<?= e($entry['display_name'] ?? '') ?>"
+                        class="<?= e($input) ?>">
+
+                    <span class="text-caption text-muted">
+
+                        เว้นว่างเพื่อใช้ชื่อ
+                        <?= e($defaultName) ?>
+
+                    </span>
+
+                </label>
+
+                <div class="flex justify-end gap-2">
+
+                    <button
+                        type="button"
+                        data-dialog-close
+                        class="<?= e($secondary) ?>">
+
+                        ยกเลิก
+
+                    </button>
+
+                    <button
+                        type="submit"
+                        class="<?= e($primary) ?>">
+
+                        บันทึกการแก้ไข
+
+                    </button>
+
+                </div>
+
+            </form>
 
     <?php
             },
         ];
 
-        require BASE_PATH . '/app/Views/components/dialog.php';
+        require BASE_PATH
+            . '/app/Views/components/dialog.php';
     }
 }
+
 
 if ($canMaster || $canEntry):
 
