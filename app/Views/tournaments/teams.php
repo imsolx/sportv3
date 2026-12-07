@@ -40,7 +40,7 @@ foreach ($data['sports'] as $sport) {
     if (!isset($sportGroups[$masterId])) {
 
         $sportGroups[$masterId] = [
-            'name' => $sport['sport_name_th'],
+            'name' => readable_text($sport['sport_name_th']),
             'events' => [],
         ];
     }
@@ -97,53 +97,205 @@ $hidden = static function (array $fields) use ($csrf): void {
 };
 
 // ฟอร์มข้อมูลทีมหลัก ใช้ร่วมกันทั้ง Create และ Update
+
+/**
+ * ฟอร์มข้อมูลทีมหลัก
+ * รองรับตำแหน่งสัญลักษณ์และโลโก้ในอนาคต
+ */
 $teamFields = static function (
     array $team = []
 ) use ($input): void {
+
+    $currentColor = strtoupper(
+        (string) ($team['color_hex'] ?? '')
+    );
+
+    if (!preg_match(
+        '/\A#[0-9A-F]{6}\z/',
+        $currentColor
+    )) {
+        $currentColor = '';
+    }
+
+    $colors = [
+        '#2563EB' => 'น้ำเงิน',
+        '#DC2626' => 'แดง',
+        '#16A34A' => 'เขียว',
+        '#EAB308' => 'เหลือง',
+        '#F97316' => 'ส้ม',
+        '#9333EA' => 'ม่วง',
+        '#DB2777' => 'ชมพู',
+        '#334155' => 'เทาเข้ม',
+    ];
+
+    // รองรับสีเดิมที่อยู่นอกชุดสีมาตรฐาน
+    if (
+        $currentColor !== ''
+        && !isset($colors[$currentColor])
+    ) {
+        $colors[$currentColor] = 'สีเดิมของทีม';
+    }
+
     ?>
 
-    <div class="grid gap-3 sm:grid-cols-2">
+    <div class="space-y-5">
+
+        <!-- Team Identity / Future Logo -->
+
+        <div class="flex items-center gap-4">
+
+            <div class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-card bg-background text-muted">
+
+                <i class="fa-solid fa-shield-halved text-3xl"
+                    aria-hidden="true"></i>
+
+            </div>
+
+            <div class="min-w-0">
+
+                <p class="text-menu font-medium">
+                    สัญลักษณ์ประจำทีม
+                </p>
+
+                <p class="mt-1 text-caption text-muted">
+                    ใช้สัญลักษณ์เริ่มต้นเมื่อไม่มีโลโก้
+                </p>
+
+            </div>
+
+        </div>
+
+
+        <!-- Required Information -->
 
         <label class="grid gap-2 text-menu">
-            รหัสทีม
-            <input name="code"
-                required
-                maxlength="40"
-                placeholder="CPE"
-                value="<?= e($team['code'] ?? '') ?>"
-                class="<?= e($input) ?>">
-        </label>
 
-        <label class="grid gap-2 text-menu">
-            ชื่อทีม
-            <input name="name"
+            <span class="font-medium">
+                ชื่อทีม
+                <span class="text-danger">*</span>
+            </span>
+
+            <input
+                type="text"
+                name="name"
                 required
                 maxlength="160"
+                autofocus
+                autocomplete="off"
+                placeholder="เช่น วิศวกรรมคอมพิวเตอร์"
                 value="<?= e($team['name'] ?? '') ?>"
                 class="<?= e($input) ?>">
+
         </label>
 
+
+        <!-- Optional Information -->
+
         <label class="grid gap-2 text-menu">
-            ชื่อย่อ (ไม่บังคับ)
-            <input name="short_name"
+
+            <span>
+                ชื่อย่อ
+                <span class="text-muted">(ไม่บังคับ)</span>
+            </span>
+
+            <input
+                type="text"
+                name="short_name"
                 maxlength="40"
+                autocomplete="off"
+                placeholder="เช่น CPE"
                 value="<?= e($team['short_name'] ?? '') ?>"
                 class="<?= e($input) ?>">
+
         </label>
 
-        <label class="grid gap-2 text-menu">
-            สีประจำทีม (ไม่บังคับ)
-            <input name="color_hex"
-                maxlength="7"
-                placeholder="#2563EB"
-                value="<?= e($team['color_hex'] ?? '') ?>"
-                class="<?= e($input) ?>">
-        </label>
+
+        <!-- Team Color Selection -->
+
+        <fieldset class="space-y-3">
+
+            <legend class="text-menu">
+
+                สีประจำทีม
+                <span class="text-muted">(ไม่บังคับ)</span>
+
+            </legend>
+
+            <div class="flex flex-wrap items-center gap-2">
+
+                <!-- ไม่กำหนดสี -->
+
+                <label
+                    title="ไม่กำหนดสี"
+                    class="inline-flex cursor-pointer">
+
+                    <input
+                        type="radio"
+                        name="color_hex"
+                        value=""
+                        <?= $currentColor === ''
+                            ? 'checked' : '' ?>
+                        class="peer sr-only">
+
+                    <span class="flex h-11 w-11 items-center justify-center rounded-control border border-border peer-checked:ring-2 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-primary">
+
+                        <i class="fa-solid fa-ban text-muted"
+                            aria-hidden="true"></i>
+
+                    </span>
+
+                    <span class="sr-only">ไม่กำหนดสี</span>
+
+                </label>
+
+
+                <!-- ชุดสีมาตรฐาน -->
+
+                <?php foreach ($colors as $hex => $label): ?>
+
+                    <label
+                        title="<?= e($label) ?>"
+                        class="inline-flex cursor-pointer">
+
+                        <input
+                            type="radio"
+                            name="color_hex"
+                            value="<?= e($hex) ?>"
+                            <?= $currentColor === $hex
+                                ? 'checked' : '' ?>
+                            class="peer sr-only">
+
+                        <span class="flex h-11 w-11 items-center justify-center rounded-control border border-transparent peer-checked:ring-2 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-primary">
+
+                            <span
+                                style="background-color: <?= e($hex) ?>"
+                                class="h-8 w-8 rounded-full">
+                            </span>
+
+                        </span>
+
+                        <span class="sr-only">
+                            <?= e($label) ?>
+                        </span>
+
+                    </label>
+
+                <?php endforeach; ?>
+
+            </div>
+
+            <p class="text-caption text-muted">
+                ใช้แสดงสีของทีมในรายการแข่งขัน
+            </p>
+
+        </fieldset>
 
     </div>
 
 <?php
 };
+
+
 
 // ฟอร์มทีมที่เข้าร่วมกีฬา
 $entryFields = static function (
@@ -306,10 +458,7 @@ $entryFields = static function (
 
                         <th scope="col" class="px-4 py-3">ชื่อทีม</th>
 
-                        <th scope="col"
-                            class="w-[20%] px-3 py-3">
-                            รหัส
-                        </th>
+
 
                         <th scope="col"
                             class="w-[22%] px-3 py-3">
@@ -335,6 +484,11 @@ $entryFields = static function (
 
                         $teamId = (string) $team['team_id'];
                         $active = (int) $team['is_active'] === 1;
+                        $teamColor = (string) ($team['color_hex'] ?? '');
+
+                        if (preg_match('/\A#[0-9A-Fa-f]{6}\z/', $teamColor) !== 1) {
+                            $teamColor = '#64748B';
+                        }
 
                         ?>
 
@@ -344,7 +498,9 @@ $entryFields = static function (
 
                                 <div class="flex items-center gap-3">
 
-                                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+                                    <div
+                                        style="background-color: <?= e($teamColor) ?>"
+                                        class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-control text-white">
 
                                         <i class="fa-solid fa-shield-halved"
                                             aria-hidden="true"></i>
@@ -374,9 +530,7 @@ $entryFields = static function (
 
                             </td>
 
-                            <td class="break-all px-3 py-3">
-                                <?= e($team['code']) ?>
-                            </td>
+
 
                             <td class="px-3 py-3">
 
@@ -420,7 +574,7 @@ $entryFields = static function (
                     <?php if ($data['teams'] === []): ?>
 
                         <tr>
-                            <td colspan="<?= $canMaster ? 4 : 3 ?>"
+                            <td colspan="<?= $canMaster ? 3 : 2 ?>"
                                 class="py-14 text-center">
 
                                 <i class="fa-solid fa-users mb-3 text-2xl text-muted"
@@ -804,6 +958,12 @@ if ($canMaster) {
         $teamId = (string) $team['team_id'];
         $active = (int) $team['is_active'] === 1;
 
+        $teamColor = (string) ($team['color_hex'] ?? '');
+
+        if (!preg_match('/\A#[0-9A-Fa-f]{6}\z/', $teamColor)) {
+            $teamColor = '#64748B';
+        }
+
         $dialog = [
             'id' => 'team-actions-' . $teamId,
             'title' => $team['name'],
@@ -907,7 +1067,7 @@ if ($canMaster) {
         $dialog = [
             'id' => $item['id'],
             'title' => $item['title'],
-            'size' => 'lg',
+            'size' => 'md',
             'show_close' => false,
 
             'render' => static function () use (
@@ -951,7 +1111,11 @@ if ($canMaster) {
                     </button>
 
                     <button type="submit" class="<?= e($primary) ?>">
-                        บันทึก
+
+                        <?= $item['action'] === 'create_team'
+                            ? 'เพิ่มทีม'
+                            : 'บันทึกการแก้ไข' ?>
+
                     </button>
 
                 </div>

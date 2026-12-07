@@ -56,13 +56,10 @@ if (!defined('BASE_PATH')) {
     // ==========================================
 
     $sizeClass = match ($size) {
-
         'sm' => 'max-w-dialog-sm',
-
         'md' => 'max-w-dialog-md',
-
         'lg' => 'max-w-dialog-lg',
-
+        'workspace' => 'max-w-[64rem]',
         default => 'max-w-dialog-md',
     };
 

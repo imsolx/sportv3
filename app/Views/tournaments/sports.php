@@ -88,7 +88,7 @@ $filtered = array_filter(
             'UTF-8'
         ) !== false
         || mb_stripos(
-            $sport['sport_name_th'],
+            readable_text($sport['sport_name_th']),
             $q,
             0,
             'UTF-8'
@@ -116,7 +116,7 @@ foreach ($filtered as $sport) {
     if (!isset($groups[$masterId])) {
 
         $groups[$masterId] = [
-            'name' => $sport['sport_name_th'],
+            'name' => readable_text($sport['sport_name_th']),
             'events' => [],
         ];
     }
@@ -461,258 +461,40 @@ uasort(
 
 
 // ==========================================
-// Bulk Create Dialog
+// Sport Selection Workspace
 // ==========================================
 
 if ($canAdd) {
 
-    $rows = $form['events'] ?? [];
-
-    if ($rows === [] && $retry) {
-        $rows = [$form];
-    }
-
-    if ($rows === []) {
-        $rows = [[]];
-    }
-
-    // ใช้โครงสร้างแถวเดียวกันกับรายการที่เพิ่มด้วย JS
-
-    $renderEventRow = static function (
-        array $event,
-        string $index
-    ) use (
-        $available,
-        $inputClass
-    ): void {
-?>
-
-        <div data-event-row
-            class="space-y-3 rounded-card border border-border p-3">
-
-            <div class="flex items-center justify-between gap-2">
-
-                <p data-row-label class="text-caption font-medium text-muted">
-                    รายการแข่งขัน
-                </p>
-
-                <button type="button"
-                    data-remove-row
-                    aria-label="นำรายการนี้ออก"
-                    class="inline-flex h-9 w-9 items-center justify-center rounded-control text-danger hover:bg-danger-soft disabled:opacity-30">
-
-                    <i class="fa-solid fa-trash-can"
-                        aria-hidden="true"></i>
-
-                </button>
-
-            </div>
-
-            <label class="grid gap-2 text-menu">
-
-                ชนิดกีฬา
-
-                <select name="events[<?= e($index) ?>][sport_id]"
-                    data-field="sport_id"
-                    required
-                    class="<?= e($inputClass) ?>">
-
-                    <option value="">เลือกชนิดกีฬา</option>
-
-                    <?php foreach ($available as $master): ?>
-
-                        <option
-                            value="<?= e((string) $master['sport_id']) ?>"
-                            data-sport-name="<?= e($master['name_th']) ?>"
-                            <?= ($event['sport_id'] ?? '') === (string) $master['sport_id']
-                                ? 'selected' : '' ?>>
-
-                            <?= e($master['name_th']) ?>
-
-                        </option>
-
-                    <?php endforeach; ?>
-
-                </select>
-
-            </label>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-
-                <label class="grid gap-2 text-menu">
-
-                    ประเภทการแข่งขัน
-
-                    <input
-                        name="events[<?= e($index) ?>][category_label]"
-                        data-field="category_label"
-                        maxlength="100"
-                        placeholder="เช่น ชาย 7 คน"
-                        value="<?= e($event['category_label'] ?? '') ?>"
-                        class="<?= e($inputClass) ?>">
-
-                </label>
-
-                <label class="grid gap-2 text-menu">
-
-                    ชื่อรายการแข่งขัน
-
-                    <input
-                        name="events[<?= e($index) ?>][display_name]"
-                        data-field="display_name"
-                        maxlength="160"
-                        required
-                        value="<?= e($event['display_name'] ?? '') ?>"
-                        placeholder="เช่น ฟุตบอลชาย 7 คน"
-                        class="<?= e($inputClass) ?>">
-
-                </label>
-
-            </div>
-
-            <details>
-
-                <summary class="cursor-pointer text-caption text-muted">
-
-                    กำหนดรหัสรายการเอง
-
-                </summary>
-
-                <input
-                    name="events[<?= e($index) ?>][event_code]"
-                    data-field="event_code"
-                    aria-label="รหัสรายการกีฬา"
-                    maxlength="80"
-                    placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ"
-                    value="<?= e($event['event_code'] ?? '') ?>"
-                    class="<?= e($inputClass) ?> mt-2">
-
-            </details>
-
-        </div>
-
-    <?php
-    };
-
     $dialog = [
         'id' => 'sport-add',
         'title' => 'เพิ่มกีฬาเข้าทัวร์นาเมนท์',
-        'size' => 'lg',
+        'size' => 'workspace',
         'show_close' => false,
+        'backdrop_close' => false,
         'open_on_load' => $retry,
 
         'render' => static function () use (
-            $rows,
-            $renderEventRow,
+            $available,
+            $sports,
+            $form,
+            $retry,
+            $data,
             $url,
             $csrf,
-            $data,
-            $retry,
+            $inputClass,
             $primary,
             $secondary
         ): void {
-    ?>
 
-        <form method="post"
-            action="<?= e($url) ?>"
-            id="sport-bulk-form"
-            class="space-y-4">
-
-            <input type="hidden"
-                name="action"
-                value="create_sports">
-
-            <input type="hidden"
-                name="csrf_token"
-                value="<?= e($csrf) ?>">
-
-            <input type="hidden"
-                name="batch_count"
-                value="<?= count($rows) ?>"
-                data-batch-count>
-
-            <?php if ($retry): ?>
-
-                <p role="alert"
-                    class="rounded-control bg-danger-soft p-3 text-menu text-danger">
-
-                    <?= e($data['error']) ?>
-
-                </p>
-
-            <?php endif; ?>
-
-            <div data-event-rows class="space-y-3">
-
-                <?php foreach ($rows as $i => $event): ?>
-
-                    <?php $renderEventRow(
-                        $event,
-                        (string) $i
-                    ); ?>
-
-                <?php endforeach; ?>
-
-            </div>
-
-            <template data-event-template>
-
-                <?php $renderEventRow([], '__INDEX__'); ?>
-
-            </template>
-
-            <button type="button"
-                data-add-row
-                class="min-h-control w-full rounded-control border border-dashed border-border text-menu text-primary hover:bg-primary-soft">
-
-                <i class="fa-solid fa-plus"
-                    aria-hidden="true"></i>
-
-                เพิ่มรายการแข่งขัน
-
-            </button>
-
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-
-                <p class="text-caption text-muted"
-                    data-event-count
-                    aria-live="polite">
-
-                    <?= count($rows) ?> รายการแข่งขัน
-
-                </p>
-
-                <div class="flex gap-2">
-
-                    <button type="button"
-                        data-dialog-close
-                        class="<?= e($secondary) ?>">
-
-                        ยกเลิก
-
-                    </button>
-
-                    <button type="submit"
-                        class="<?= e($primary) ?>">
-
-                        เพิ่มกีฬา
-
-                    </button>
-
-                </div>
-
-            </div>
-
-        </form>
-
-        <?php
+            require BASE_PATH
+                . '/app/Views/tournaments/sport-picker.php';
         },
     ];
 
     require BASE_PATH
         . '/app/Views/components/dialog.php';
 }
-
 
 // ==========================================
 // Shared Manage / Edit Dialogs

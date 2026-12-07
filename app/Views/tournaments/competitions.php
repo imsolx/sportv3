@@ -26,7 +26,7 @@ $groups = [];
 
 foreach ($data['sports'] as $sport) {
 
-    $groups[$sport['sport_name_th']][] = $sport;
+    $groups[readable_text($sport['sport_name_th'])][] = $sport;
 }
 
 // จัดกลุ่มแมตช์ตาม Stage และ Round

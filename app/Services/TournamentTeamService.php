@@ -21,8 +21,7 @@ final class TournamentTeamService
 
     private function context(
         string $tid
-    ): array
-    {
+    ): array {
         $user = $this->auth->currentUser();
 
         if ($user === null) {
@@ -168,8 +167,15 @@ final class TournamentTeamService
                     throw new DomainException('รหัสสีไม่ถูกต้อง', 422);
                 }
 
+                // สร้างรหัสภายในอัตโนมัติเมื่อเพิ่มทีมใหม่
+                if ($action === 'create_team') {
+
+                    $data['code'] = array_key_exists('code', $input)
+                        ? $this->code($input['code'])
+                        : 'TEAM_' . strtoupper(bin2hex(random_bytes(8)));
+                }
+
                 $data += [
-                    'code' => $this->code($input['code'] ?? null),
                     'name' => $this->text(
                         $input['name'] ?? null,
                         160,
@@ -396,8 +402,7 @@ final class TournamentTeamService
 
     private function id(
         mixed $value
-    ): string
-    {
+    ): string {
         if (
             !is_string($value)
             || !preg_match('/\A[1-9][0-9]{0,19}\z/', $value)
@@ -414,8 +419,7 @@ final class TournamentTeamService
 
     private function code(
         mixed $value
-    ): string
-    {
+    ): string {
         if (!is_string($value)) {
             throw new DomainException('กรุณาระบุรหัสทีม', 422);
         }
@@ -457,8 +461,7 @@ final class TournamentTeamService
 
     private function version(
         mixed $value
-    ): string
-    {
+    ): string {
         if (
             !is_string($value)
             || !preg_match(

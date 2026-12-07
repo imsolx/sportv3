@@ -32,8 +32,7 @@ final class TournamentTeamRepository
 
     private function transaction(
         callable $operation
-    ): mixed
-    {
+    ): mixed {
         if ($this->pdo->inTransaction()) {
             throw new RuntimeException('Unexpected transaction.');
         }
@@ -244,7 +243,7 @@ final class TournamentTeamRepository
                     $matrixSports = array_values(array_filter(
                         $sports,
                         static fn(array $item): bool =>
-                            (string) $item['sport_id']
+                        (string) $item['sport_id']
                             === (string) $sport['sport_id']
                     ));
                 }
@@ -409,16 +408,15 @@ final class TournamentTeamRepository
                         );
                     }
 
-                    $this->assertTeamCode($tid, $input['code'], $id);
-
+                    // รหัสทีมเป็นข้อมูลภายในที่ไม่เปลี่ยนเมื่อแก้ไขทีม
                     $stmt = $this->query(
                         "UPDATE teams
-                         SET code = ?, name = ?,
-                             short_name = ?, color_hex = ?
-                         WHERE tournament_id = ?
-                           AND team_id = ?",
+                        SET name = ?,
+                            short_name = ?,
+                            color_hex = ?
+                        WHERE tournament_id = ?
+                        AND team_id = ?",
                         [
-                            $input['code'],
                             $input['name'],
                             $input['short_name'],
                             $input['color_hex'],
