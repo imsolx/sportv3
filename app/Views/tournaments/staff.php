@@ -26,7 +26,7 @@ if (!in_array($httpStatus, [200, 409, 422], true) || $tournamentId === '') {
 ?>
     <section class="min-w-0 space-y-4" aria-labelledby="staff-heading">
         <h1 id="staff-heading" class="text-page-title font-semibold text-foreground">จัดการทีมงาน</h1>
-        <p role="alert" class="rounded-control border border-danger/20 bg-danger-soft p-3 text-body text-danger">ไม่สามารถเปิดข้อมูลทีมงานได้</p>
+        <p role="alert" class="rounded-control border border-danger/20 bg-danger-soft p-3 text-menu text-danger">ไม่สามารถเปิดข้อมูลทีมงานได้</p>
     </section>
 <?php
     return;
@@ -110,16 +110,16 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     </div>
 
     <?php if ($notice !== ''): ?>
-        <p role="status" class="break-words rounded-control border border-success/20 bg-success-soft p-3 text-body text-success"><?= e($notice) ?></p>
+        <p role="status" class="wrap-break-word rounded-control border border-success/20 bg-success-soft p-3 text-menu text-success"><?= e($notice) ?></p>
     <?php endif; ?>
     <?php if ($reloadRequired): ?>
-        <div role="alert" class="space-y-3 rounded-control border border-warning/20 bg-warning-soft p-3 text-body text-warning">
-            <p class="break-words"><?= e($error !== '' ? $error : 'ไม่สามารถบันทึกข้อมูลได้') ?></p>
+        <div role="alert" class="space-y-3 rounded-control border border-warning/20 bg-warning-soft p-3 text-menu text-warning">
+            <p class="wrap-break-word"><?= e($error !== '' ? $error : 'ไม่สามารถบันทึกข้อมูลได้') ?></p>
             <p>กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการอีกครั้ง</p>
             <a class="<?= e($secondaryClass) ?>" href="<?= e($formUrl) ?>">โหลดข้อมูลใหม่</a>
         </div>
     <?php elseif ($error !== '' && !$retryAdd): ?>
-        <p role="alert" class="break-words rounded-control border border-danger/20 bg-danger-soft p-3 text-body text-danger"><?= e($error) ?></p>
+        <p role="alert" class="wrap-break-word rounded-control border border-danger/20 bg-danger-soft p-3 text-menu text-danger"><?= e($error) ?></p>
     <?php endif; ?>
     <?php if (!$isDraft): ?>
         <p class="rounded-control border border-border bg-surface p-3 text-menu text-muted">แก้ไขทีมงานได้เฉพาะทัวร์นาเมนท์ฉบับร่าง</p>
@@ -193,7 +193,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
             <!-- ตัวกรองบทบาท -->
             <div class="grid min-w-0 flex-[1_1_12rem] gap-2
-                sm:max-w-[15rem]">
+                sm:max-w-60">
 
                 <label
                     for="staff-role-filter"
@@ -227,7 +227,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
             <!-- ตัวกรองสถานะ -->
             <div class="grid min-w-0 flex-[1_1_9rem] gap-2
-                sm:max-w-[11rem]">
+                sm:max-w-44">
 
                 <label
                     for="staff-status-filter"
@@ -290,7 +290,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
         </form>
 
         <?php if ($members === []): ?>
-            <p class="rounded-card border border-border bg-surface p-5 text-center text-body text-muted"><?= $filterQuery ? 'ไม่พบสมาชิกตามเงื่อนไขที่ค้นหา' : 'ยังไม่มีสมาชิกในทัวร์นาเมนท์นี้' ?></p>
+            <p class="rounded-card border border-border bg-surface p-5 text-center text-menu text-muted"><?= $filterQuery ? 'ไม่พบสมาชิกตามเงื่อนไขที่ค้นหา' : 'ยังไม่มีสมาชิกในทัวร์นาเมนท์นี้' ?></p>
         <?php else: ?>
             <div
                 class="relative w-full min-w-0
@@ -304,9 +304,9 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                 aria-label="รายชื่อทีมงาน เลื่อนแนวนอนเพื่อดูทุกคอลัมน์"
                 tabindex="0">
 
-                <table class="w-full min-w-[36rem]
+                <table class="w-full min-w-xl
                   table-fixed text-left
-                  text-body text-foreground">
+                  text-menu text-foreground">
 
                     <thead class="border-b border-border bg-background
                     text-menu text-muted">
@@ -374,13 +374,13 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                             <tr data-staff-id="<?= e($memberId) ?>">
                                 <th scope="row"
                                     class="px-3 py-3 align-middle font-medium sm:px-4">
-                                    <div class="break-words [overflow-wrap:anywhere]"><?= e((string) $member['display_name']) ?></div>
+                                    <div class=" wrap-anywhere"><?= e((string) $member['display_name']) ?></div>
                                     <div class="break-all text-caption font-normal text-muted"><?= e((string) $member['email']) ?></div>
                                 </th>
 
-                                <td class="break-words px-3 py-3
+                                <td class=" px-3 py-3
                                     align-middle sm:px-4
-                                    [overflow-wrap:anywhere]">
+                                    wrap-anywhere">
 
                                     <?= e((string) $member['role_name']) ?>
 
@@ -388,7 +388,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                 <td class="px-2 py-3 align-middle sm:px-3">
 
                                     <span class="inline-flex max-w-full
-                 whitespace-normal break-words
+                 whitespace-normal wrap-break-word
                  rounded-control px-2 py-1
                  text-caption font-medium
                  <?= e($statusClasses[$memberStatus] ?? 'bg-background text-muted') ?>">
@@ -399,7 +399,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
                                     <?php if (!$accountActive): ?>
 
-                                        <span class="mt-1 block break-words
+                                        <span class="mt-1 block wrap-break-word
                                             text-caption text-muted">
                                             บัญชีไม่พร้อมใช้งาน
                                         </span>
@@ -520,7 +520,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
                                                     <div class="min-w-0">
 
-                                                        <p class="break-words text-body font-medium">
+                                                        <p class="wrap-break-word text-body font-medium">
                                                             <?= e($memberName) ?>
                                                         </p>
 
@@ -945,7 +945,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
             ): void {
     ?>
             <?php if ($retryAdd && $error !== ''): ?>
-                <p role="alert" class="mb-4 break-words rounded-control border border-danger/20 bg-danger-soft p-3 text-body text-danger">
+                <p role="alert" class="mb-4 wrap-break-word rounded-control border border-danger/20 bg-danger-soft p-3 text-menu text-danger">
                     <?= e($error) ?>
                 </p>
             <?php endif; ?>

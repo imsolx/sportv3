@@ -78,8 +78,8 @@ if (!defined('BASE_PATH')) {
         <?php endif; ?>
 
         class="m-auto
-               w-[calc(100%_-_2rem)]
-               max-h-[calc(100dvh_-_2rem)]
+               w-[calc(100%-2rem)]
+               max-h-[calc(100dvh-2rem)]
                overflow-y-auto
                rounded-panel
                border border-border
@@ -95,7 +95,7 @@ if (!defined('BASE_PATH')) {
 
             <h2
                 id="<?= e($id) ?>-heading"
-                class="min-w-0 flex-1 break-words
+                class="min-w-0 flex-1 wrap-break-word
                text-section-title font-semibold">
                 <?= e($title) ?>
             </h2>
@@ -143,7 +143,7 @@ if (!defined('BASE_PATH')) {
 
             <p
                 id="<?= e($id) ?>-description"
-                class="mt-2 break-words text-menu leading-relaxed text-muted">
+                class="mt-2 wrap-break-word text-menu leading-relaxed text-muted">
                 <?= e($description) ?>
             </p>
 

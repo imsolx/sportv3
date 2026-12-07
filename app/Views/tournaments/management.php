@@ -38,6 +38,10 @@ $canEdit = ($data['can_edit'] ?? false) === true;
 
 $conflict = ($data['conflict'] ?? false) === true;
 
+$noticeClass = $conflict
+    ? 'border-warning/20 bg-warning-soft text-warning'
+    : 'border-danger/20 bg-danger-soft text-danger';
+
 $httpStatus = (int) ($data['http_status'] ?? 200);
 
 $hasTournament = is_array($tournament);
@@ -223,7 +227,7 @@ $secondaryButtonClass =
             <i class="fa-solid fa-circle-check mt-0.5"
                 aria-hidden="true"></i>
 
-            <p class="min-w-0 break-words">
+            <p class="min-w-0 wrap-break-word">
 
                 <?= e($notice) ?>
 
@@ -243,9 +247,7 @@ $secondaryButtonClass =
         <div
             role="alert"
             class="rounded-control border p-4
-                   <?= $conflict
-                        ? 'border-warning/20 bg-warning-soft text-warning'
-                        : 'border-danger/20 bg-danger-soft text-danger' ?>">
+                   <?= e($noticeClass) ?>">
 
             <div class="flex items-start gap-3">
 
@@ -619,7 +621,7 @@ $secondaryButtonClass =
                         ภาพลักษณ์ทัวร์นาเมนท์
                     </h3>
 
-                    <div class="mt-3 grid min-w-0 max-w-[33.5rem] grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6">
+                    <div class="mt-3 grid min-w-0 max-w-134 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6">
                         <?php foreach ($brandingImages as $image): ?>
                             <div class="row-span-4 mb-4 grid min-w-0 grid-rows-subgrid">
                                 <?php
@@ -693,7 +695,7 @@ $secondaryButtonClass =
 
                         </dt>
 
-                        <dd class="mt-0.5 break-words
+                        <dd class="mt-0.5 wrap-break-word
                        text-menu font-medium
                        leading-5 text-foreground">
 
@@ -721,7 +723,7 @@ $secondaryButtonClass =
                     </dt>
 
                     <dd class="mt-0.5 whitespace-pre-wrap
-                   break-words text-menu
+                   wrap-break-word text-menu
                    leading-5 text-foreground"><?= e(
                                                     $displayValue(
                                                         $tournament['description'] ?? null
@@ -800,7 +802,7 @@ $secondaryButtonClass =
 
                         </dt>
 
-                        <dd class="mt-0.5 break-words
+                        <dd class="mt-0.5 wrap-break-word
                        text-menu leading-5
                        text-foreground">
 
@@ -1102,7 +1104,7 @@ $canAccessStatusManagement =
                     </dt>
 
                     <dd class="mt-1 whitespace-pre-wrap
-                                   break-words text-menu"><?= e(
+                                   wrap-break-word text-menu"><?= e(
                                                                 $displayValue($formValue($field))
                                                             ) ?></dd>
 

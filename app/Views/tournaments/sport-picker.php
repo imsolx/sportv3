@@ -7,6 +7,15 @@ declare(strict_types=1);
  * เลือกหลายชนิดกีฬาและหลายรายการแข่งขัน
  */
 
+/** @var array $available */
+/** @var array $sports */
+/** @var array $form */
+/** @var bool $retry */
+/** @var string $url */
+/** @var string $csrf */
+/** @var array $data */
+/** @var string $inputClass */
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;

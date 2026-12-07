@@ -95,7 +95,7 @@ $menuIconClass = '
 // ซ่อนข้อความเมื่อ Sidebar ถูกย่อ
 $menuLabelClass = '
     min-w-0 truncate leading-relaxed
-    lg:[[data-collapsed=true]_&]:sr-only
+    lg:in-data-[collapsed=true]:sr-only
 ';
 
 // เมนูปกติ
@@ -132,7 +132,7 @@ $focusClass = '
 
 <!-- Sidebar Navigation Container -->
 <div class="flex min-w-0 flex-col gap-4 p-4
-            lg:[[data-collapsed=true]_&]:px-2">
+            lg:in-data-[collapsed=true]:px-2">
 
     <!-- กลับรายการโครงการ -->
     <a
@@ -169,7 +169,7 @@ $focusClass = '
         <p class="mb-2 px-3
                   text-caption font-medium
                   text-muted
-                  lg:[[data-collapsed=true]_&]:sr-only">
+                  lg:in-data-[collapsed=true]:sr-only">
 
             การจัดการโครงการ
 
@@ -264,7 +264,7 @@ $focusClass = '
                 <p class="mb-2 px-3
                           text-caption font-medium
                           text-muted
-                          lg:[[data-collapsed=true]_&]:sr-only">
+                          lg:in-data-[collapsed=true]:sr-only">
 
                     กำลังพัฒนา
 

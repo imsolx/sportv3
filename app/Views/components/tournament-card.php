@@ -114,7 +114,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 <article
     class="group relative isolate flex h-full
            min-w-0 flex-col overflow-hidden
-           rounded-[24px] border border-slate-200/80
+           rounded-3xl border border-slate-200/80
            bg-[#f5f9ff]
            shadow-[0_8px_24px_rgba(15,23,42,0.08)]
            transition-shadow duration-300
@@ -140,7 +140,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
             <div class="absolute -right-12 -top-20
                         size-64 rounded-full
-                        border-[18px] border-white/20">
+                        border-18 border-white/20">
             </div>
 
             <div class="absolute -bottom-24 -left-12
@@ -197,7 +197,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         <div class="absolute inset-0
                     backdrop-blur-xl
-                    [mask-image:linear-gradient(to_bottom,transparent_22%,black_65%)]">
+                    mask-[linear-gradient(to_bottom,transparent_22%,black_65%)]">
         </div>
 
 
@@ -311,7 +311,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
         <!-- ชื่อโครงการ -->
 
-        <h2 class="break-words text-section-title
+        <h2 class="wrap-break-word text-section-title
                    font-semibold leading-snug
                    text-foreground">
 
@@ -340,7 +340,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
                     aria-hidden="true">
                 </i>
 
-                <span class="min-w-0 break-words">
+                <span class="min-w-0 wrap-break-word">
 
                     <?= e($roleName) ?>
 
@@ -370,7 +370,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
                 </dt>
 
-                <dd class="mt-1 break-words text-menu
+                <dd class="mt-1 wrap-break-word text-menu
                            font-medium text-foreground">
 
                     <?= e((string) $startsOn) ?>
@@ -394,7 +394,7 @@ $dashboardUrl = 'tournament-dashboard.php?tournament_id='
 
                 </dt>
 
-                <dd class="mt-1 break-words text-menu
+                <dd class="mt-1 wrap-break-word text-menu
                            font-medium text-foreground">
 
                     <?= e((string) $endsOn) ?>

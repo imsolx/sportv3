@@ -214,7 +214,14 @@ final class TournamentCompetitionRepository
                 $entries = $this->query(
                     "SELECT e.entry_id, e.entry_code,
                             e.display_name, e.seed_no,
-                            t.name AS team_name
+                            t.name AS team_name,
+                            (
+                                SELECT COUNT(*)
+                                FROM team_sport_entries x
+                                WHERE x.tournament_id = e.tournament_id
+                                AND x.tournament_sport_id = e.tournament_sport_id
+                                AND x.team_id = e.team_id
+                            ) AS team_entry_count
                      FROM team_sport_entries e
                      JOIN teams t
                        ON t.tournament_id = e.tournament_id
@@ -336,7 +343,9 @@ final class TournamentCompetitionRepository
         string $uid,
         string $name,
         string $format,
-        array $entryIds
+        array $entryIds,
+        ?array $plan = null,
+        ?string $expectedRuleId = null
     ): string {
 
         return $this->transaction(function () use (
@@ -345,11 +354,96 @@ final class TournamentCompetitionRepository
             $uid,
             $name,
             $format,
-            $entryIds
+            $entryIds,
+            $plan,
+            $expectedRuleId
         ): string {
 
             $actor = $this->guard($tid, $uid);
             $this->sport($tid, $sid, $actor, true);
+
+            $ruleId = null;
+
+            if ($plan !== null) {
+
+                if (
+                    $format !== 'ROUND_ROBIN'
+                    || count($plan) < 1
+                    || count($plan) > 16
+                    || count($entryIds) < 2
+                    || count($entryIds) > 32
+                ) {
+                    throw new DomainException(
+                        'แผนการแข่งขันไม่ถูกต้อง',
+                        422
+                    );
+                }
+
+                $assigned = [];
+
+                foreach ($plan as $group) {
+
+                    if (
+                        !is_array($group)
+                        || count($group) < 2
+                    ) {
+                        throw new DomainException(
+                            'แต่ละกลุ่มต้องมีอย่างน้อย 2 ทีม',
+                            422
+                        );
+                    }
+
+                    foreach ($group as $entryId) {
+
+                        if (
+                            !is_string($entryId)
+                            || !in_array($entryId, $entryIds, true)
+                            || isset($assigned[$entryId])
+                        ) {
+                            throw new DomainException(
+                                'พบทีมซ้ำหรือทีมที่ไม่อยู่ในแผน',
+                                422
+                            );
+                        }
+
+                        $assigned[$entryId] = true;
+                    }
+                }
+
+                if (count($assigned) !== count($entryIds)) {
+                    throw new DomainException(
+                        'จัดทีมเข้าสู่แผนไม่ครบ',
+                        422
+                    );
+                }
+
+                // ใช้กติกาเวอร์ชันเดียวกับที่ผู้ใช้ตรวจสอบก่อนบันทึก
+                $currentRuleId = $this->query(
+                    "SELECT rule_id
+         FROM sport_rules
+         WHERE tournament_id = ?
+           AND tournament_sport_id = ?
+         ORDER BY version_no DESC
+         LIMIT 1 FOR UPDATE",
+                    [$tid, $sid]
+                )->fetchColumn();
+
+                if ($currentRuleId === false) {
+                    throw new DomainException(
+                        'กรุณากำหนดกติกาการแข่งขันก่อน',
+                        409
+                    );
+                }
+
+                $ruleId = (string) $currentRuleId;
+
+                if ($ruleId !== $expectedRuleId) {
+                    throw new DomainException(
+                        'กติกาการแข่งขันเปลี่ยนแปลง กรุณาตรวจสอบแผนใหม่',
+                        409
+                    );
+                }
+            }
 
             $exists = $this->query(
                 "SELECT stage_id FROM competition_stages
@@ -432,6 +526,19 @@ final class TournamentCompetitionRepository
                 ]
             );
 
+
+            if ($plan !== null) {
+
+                $this->saveRoundRobinPlan(
+                    $tid,
+                    $sid,
+                    $uid,
+                    $stageId,
+                    $ruleId,
+                    $plan
+                );
+            }
+
             return $stageId;
         });
     }
@@ -442,6 +549,100 @@ final class TournamentCompetitionRepository
     // ==========================================
     // 3.1 ตรวจสอบรอบ Round Robin
     // ==========================================
+
+
+    /**
+     * บันทึกกลุ่มและคู่แข่งขันจากแผนที่ตรวจสอบแล้ว
+     * เรียกใช้ภายใน Transaction ของ createStage()
+     */
+    private function saveRoundRobinPlan(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $stageId,
+        string $ruleId,
+        array $plan
+    ): void {
+
+        $created = 0;
+        $savedGroups = [];
+
+        foreach (array_values($plan) as $index => $entries) {
+
+            $groupId = null;
+            $groupName = null;
+
+            // สร้างกลุ่มเมื่อมีมากกว่าหนึ่งกลุ่ม
+            if (count($plan) > 1) {
+
+                $groupName = 'กลุ่ม ' . chr(65 + $index);
+
+                $this->query(
+                    "INSERT INTO competition_groups (
+                        tournament_id,
+                        tournament_sport_id,
+                        stage_id,
+                        name
+                     ) VALUES (?, ?, ?, ?)",
+                    [$tid, $sid, $stageId, $groupName]
+                );
+
+                $groupId = (string) $this->pdo->lastInsertId();
+
+                foreach ($entries as $entryId) {
+
+                    $this->query(
+                        "INSERT INTO group_entries (
+                            tournament_id,
+                            tournament_sport_id,
+                            stage_id,
+                            group_id,
+                            entry_id
+                         ) VALUES (?, ?, ?, ?, ?)",
+                        [
+                            $tid,
+                            $sid,
+                            $stageId,
+                            $groupId,
+                            $entryId,
+                        ]
+                    );
+                }
+            }
+
+            // ใช้ Circle Method เดิม
+            $created += $this->createRoundRobinMatches(
+                $tid,
+                $sid,
+                $uid,
+                $stageId,
+                $ruleId,
+                $groupId,
+                $entries
+            );
+
+            $savedGroups[] = [
+                'group_id' => $groupId,
+                'name' => $groupName,
+                'entry_ids' => $entries,
+            ];
+        }
+
+        $this->audit(
+            $tid,
+            $uid,
+            'tournament.stage.plan.created',
+            'competition_stages',
+            $stageId,
+            [
+                'rule_id' => $ruleId,
+                'groups' => $savedGroups,
+                'match_count' => $created,
+            ]
+        );
+    }
+
+
 
     private function lockRoundRobinStage(
         string $tid,

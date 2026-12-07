@@ -241,6 +241,7 @@ try {
         '[Tournament Teams] '
             . get_class($e)
             . ' Code: ' . $e->getCode()
+            . ' at ' . basename($e->getFile()) . ':' . $e->getLine()
     );
 
     http_response_code(500);

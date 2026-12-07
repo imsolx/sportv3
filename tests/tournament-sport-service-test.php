@@ -36,6 +36,19 @@ $service = new TournamentSportService(
     new TournamentSportRepository($pdo)
 );
 
+// Test helper: send one event through the current batch API.
+$createSport = static function (
+    string $tournamentId,
+    array $event
+) use ($service): string {
+    $ids = $service->createBatchForCurrentUser($tournamentId, [
+        'batch_count' => '1',
+        'events' => [$event],
+    ]);
+
+    return (string) $ids[0];
+};
+
 $passed = 0;
 $total = 23;
 $failed = false;
@@ -388,7 +401,7 @@ try {
     $check(
         'TS-02 Guest write denied',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 $input
             ),
@@ -427,7 +440,7 @@ try {
     $check(
         'TS-04 Invalid sport ID rejected',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 array_replace(
                     $input,
@@ -441,7 +454,7 @@ try {
     $check(
         'TS-05 Invalid event code rejected',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 array_replace(
                     $input,
@@ -455,7 +468,7 @@ try {
     $check(
         'TS-06 Invalid display name rejected',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 array_replace(
                     $input,
@@ -469,7 +482,7 @@ try {
     $check(
         'TS-07 Oversized category rejected',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 array_replace(
                     $input,
@@ -488,7 +501,7 @@ try {
     // 5. Create Sport
     // ==========================================
 
-    $sportA = $service->createForCurrentUser(
+    $sportA = $createSport(
         $tournamentId,
         $input
     );
@@ -508,7 +521,7 @@ try {
     $check(
         'TS-09 Duplicate event code rejected',
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 $input
             ),
@@ -516,7 +529,7 @@ try {
         )
     );
 
-    $sportB = $service->createForCurrentUser(
+    $sportB = $createSport(
         $tournamentId,
         array_replace(
             $input,
@@ -666,7 +679,7 @@ try {
         'TS-17 Sport Manager write denied',
 
         $expectError(
-            fn() => $service->createForCurrentUser(
+            fn() => $createSport(
                 $tournamentId,
                 $input
             ),
@@ -719,7 +732,7 @@ try {
             404
         )
             && $expectError(
-                fn() => $service->createForCurrentUser(
+                fn() => $createSport(
                     $tournamentId,
                     $input
                 ),
@@ -738,7 +751,7 @@ try {
         $data['can_edit'] === false
             && $data['available_sports'] === []
             && $expectError(
-                fn() => $service->createForCurrentUser(
+                fn() => $createSport(
                     $closedTournamentId,
                     $input
                 ),

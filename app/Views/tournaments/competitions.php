@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 use App\Services\TournamentCompetitionService;
 
+/** @var array $data */
+/** @var string $formUrl */
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
 }
 
 $canEdit = $data['can_edit'];
-$canCreate = $canEdit && count($data['entries']) >= 2;
+$canCreate = $canEdit
+    && count($data['entries']) >= 2
+    && $data['rule'] !== null;
 
 $csrf = $canEdit ? csrf_token() : '';
 
@@ -33,6 +38,23 @@ foreach ($data['sports'] as $sport) {
 
 // จัดกลุ่มข้อมูลสำหรับแสดงผล
 
+$getEntryName = static function (array $entry): string {
+
+    $custom = trim((string) ($entry['display_name'] ?? ''));
+
+    if ($custom !== '') {
+        return $custom;
+    }
+
+    $name = (string) ($entry['team_name'] ?? '');
+
+    if ((int) ($entry['team_entry_count'] ?? 0) > 1) {
+        $name .= ' ' . $entry['entry_code'];
+    }
+
+    return $name;
+};
+
 $stageGroups = [];
 
 foreach ($data['groups'] as $row) {
@@ -51,12 +73,7 @@ foreach ($data['groups'] as $row) {
     if ($row['entry_id'] !== null) {
 
         $stageGroups[$stageId][$groupId]['teams'][] =
-            $row['display_name']
-            ?? (
-                $row['team_name']
-                . ' '
-                . $row['entry_code']
-            );
+            $getEntryName($row);
     }
 }
 
@@ -71,12 +88,7 @@ foreach ($data['matches'] as $row) {
 
     if ($row['slot_no'] !== null) {
 
-        $name = $row['display_name']
-            ?? (
-                $row['team_name']
-                . ' ' . $row['entry_code']
-            );
-
+        $name = $getEntryName($row);
         $stageMatches[$stageId][$matchId]['teams'][] = $name;
     }
 }
@@ -100,7 +112,7 @@ foreach ($data['matches'] as $row) {
 
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
 
-                สร้างรอบแข่งขัน
+                สร้างการแข่งขัน
 
             </button>
 
@@ -326,7 +338,7 @@ foreach ($data['matches'] as $row) {
 
                 <div class="min-w-0 flex-1">
 
-                    <p class="break-words font-semibold">
+                    <p class="wrap-break-word font-semibold">
                         <?= e($stage['name']) ?>
                     </p>
 
@@ -502,7 +514,7 @@ foreach ($data['matches'] as $row) {
 
                                             </div>
 
-                                            <p class="min-w-0 break-words text-menu">
+                                            <p class="min-w-0 wrap-break-word text-menu">
 
                                                 <?= e($team) ?>
 
@@ -575,7 +587,7 @@ foreach ($data['matches'] as $row) {
                     tabindex="0"
                     aria-label="คู่แข่งขัน">
 
-                    <table class="w-full min-w-[32rem] text-left text-menu">
+                    <table class="w-full min-w-lg text-left text-menu">
 
                         <thead class="bg-background text-muted">
 
@@ -680,152 +692,55 @@ foreach ($data['matches'] as $row) {
 
 <?php
 
-// Shared Dialog สำหรับสร้างรอบแข่งขัน
+/// Competition Setup Wizard
 
 if ($canCreate) {
 
     $dialog = [
         'id' => 'stage-create',
-        'title' => 'สร้างรอบแข่งขัน',
-        'size' => 'lg',
+        'title' => 'สร้างการแข่งขัน',
+        'description' => $data['sport']['display_name'],
+        'size' => 'workspace',
         'show_close' => false,
+        'backdrop_close' => false,
 
         'render' => static function () use (
             $data,
-            $formats,
             $formUrl,
             $csrf,
             $input,
             $primary,
-            $secondary
+            $secondary,
+            $getEntryName
         ): void {
-?>
 
-        <form method="post"
-            action="<?= e($formUrl) ?>"
-            class="space-y-4">
-
-            <input type="hidden" name="csrf_token"
-                value="<?= e($csrf) ?>">
-
-            <input type="hidden" name="action"
-                value="create_stage">
-
-            <label class="grid gap-2 text-menu">
-
-                ชื่อรอบแข่งขัน
-
-                <input name="name"
-                    required
-                    maxlength="160"
-                    placeholder="เช่น รอบแรก"
-                    class="<?= e($input) ?>">
-
-            </label>
-
-            <label class="grid gap-2 text-menu">
-
-                รูปแบบการแข่งขัน
-
-                <select name="format"
-                    required
-                    class="<?= e($input) ?>">
-
-                    <?php foreach ($formats as $code => $label): ?>
-
-                        <option value="<?= e($code) ?>">
-                            <?= e($label) ?>
-                        </option>
-
-                    <?php endforeach; ?>
-
-                </select>
-
-            </label>
-
-            <fieldset class="space-y-2">
-
-                <legend class="text-menu font-medium">
-                    เลือกทีมเข้ารอบแข่งขัน
-                </legend>
-
-                <p class="text-caption text-muted">
-                    แสดงเฉพาะทีมที่ยืนยันแล้ว
-                </p>
-
-                <label class="flex items-center gap-2 py-2 text-menu">
-
-                    <input type="checkbox"
-                        class="h-4 w-4 accent-primary"
-                        onchange="this.closest('fieldset').querySelectorAll('[name=\'entry_ids[]\']').forEach(c => c.checked = this.checked)">
-
-                    เลือกทั้งหมด
-
-                </label>
-
-                <div class="max-h-64 overflow-auto rounded-control border border-border">
-
-                    <?php foreach ($data['entries'] as $entry): ?>
-
-                        <label class="flex items-center gap-3 border-b border-border px-3 py-3 text-menu last:border-b-0 hover:bg-background">
-
-                            <input type="checkbox"
-                                name="entry_ids[]"
-                                value="<?= e((string) $entry['entry_id']) ?>"
-                                class="h-5 w-5 accent-primary">
-
-                            <span>
-
-                                <?= e(
-                                    $entry['display_name']
-                                        ?? (
-                                            $entry['team_name']
-                                            . ' ' . $entry['entry_code']
-                                        )
-                                ) ?>
-
-                            </span>
-
-                        </label>
-
-                    <?php endforeach; ?>
-
-                </div>
-
-            </fieldset>
-
-            <div class="flex justify-end gap-2">
-
-                <button type="button"
-                    data-dialog-close
-                    class="<?= e($secondary) ?>">
-                    ยกเลิก
-                </button>
-
-                <button type="submit"
-                    class="<?= e($primary) ?>">
-                    สร้างรอบแข่งขัน
-                </button>
-
-            </div>
-
-        </form>
-
-    <?php
+            require BASE_PATH
+                . '/app/Views/tournaments/competition-wizard.php';
         },
     ];
 
-    require BASE_PATH . '/app/Views/components/dialog.php';
+    require BASE_PATH
+        . '/app/Views/components/dialog.php';
 }
-
 if ($canEdit):
 
     require BASE_PATH . '/app/Views/components/confirm-dialog.php';
 
-    ?>
+?>
 
     <script src="assets/js/dialog.js?v=<?= (int) filemtime(
                                             BASE_PATH . '/public/assets/js/dialog.js'
                                         ) ?>" defer></script>
+
+<?php endif; ?>
+
+<?php if ($canCreate): ?>
+
+    <script
+        src="assets/js/competition-wizard.js?v=<?= (int) filemtime(
+                                                    BASE_PATH . '/public/assets/js/competition-wizard.js'
+                                                ) ?>"
+        defer>
+    </script>
 
 <?php endif; ?>

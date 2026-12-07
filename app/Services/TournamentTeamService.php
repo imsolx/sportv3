@@ -215,6 +215,10 @@ final class TournamentTeamService
 
         if ($action === 'add_entry') {
 
+            $input['entry_code'] = 'A';
+            $input['display_name'] = '';
+            $input['seed_no'] = '';
+
             $data['team_id'] = $this->id(
                 $input['team_id'] ?? null
             );
@@ -235,16 +239,7 @@ final class TournamentTeamService
                 $input['display_name'] ?? '',
                 160
             );
-        }
-        if ($action === 'rename_entry') {
-
-            $data['display_name'] = $this->text(
-                $input['display_name'] ?? '',
-                160
-            );
-        } else
-
-        if ($action === 'set_entry_status') {
+        } elseif ($action === 'set_entry_status') {
 
             $status = $input['status'] ?? null;
 
@@ -373,19 +368,9 @@ final class TournamentTeamService
                 $entry['team_id'] ?? null
             );
 
-            $code = $entry['entry_code'] ?? null;
+            $code = 'A';
 
-            if (
-                !is_string($code)
-                || !preg_match('/\A[A-Z]\z/', $code)
-            ) {
-                throw new DomainException(
-                    'รหัสทีมย่อยไม่ถูกต้อง',
-                    422
-                );
-            }
-
-            $key = "$sportId:$teamId:$code";
+            $key = "$sportId:$teamId";
 
             if (isset($seen[$key])) {
                 throw new DomainException(
@@ -408,7 +393,7 @@ final class TournamentTeamService
             $sid,
             $uid,
             $rows,
-            $confirm === '1'
+            true
         );
 
         return 'เพิ่มทีมเข้าร่วมกีฬาเรียบร้อย '

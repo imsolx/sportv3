@@ -16,7 +16,7 @@ if (
     || !in_array($data['http_status'], [200, 409, 422], true)
 ) {
 ?>
-    <p role="alert" class="p-4 text-body text-danger">
+    <p role="alert" class="p-4 text-menu text-danger">
         <?= e($data['error'] ?: 'ไม่สามารถเปิดข้อมูลกีฬาได้') ?>
     </p>
 <?php
@@ -319,7 +319,7 @@ uasort(
 
                     <div class="min-w-0 flex-1">
 
-                        <p class="break-words font-semibold">
+                        <p class="wrap-break-word font-semibold">
                             <?= e($group['name']) ?>
                         </p>
 
@@ -354,13 +354,13 @@ uasort(
 
                             <div class="min-w-0">
 
-                                <p class="break-words text-menu font-medium">
+                                <p class="wrap-break-word text-menu font-medium">
 
                                     <?= e($sport['display_name']) ?>
 
                                 </p>
 
-                                <p class="mt-1 break-words text-caption text-muted">
+                                <p class="mt-1 wrap-break-word text-caption text-muted">
 
                                     <?= e(
                                         $sport['category_label']

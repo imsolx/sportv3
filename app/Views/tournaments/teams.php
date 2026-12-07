@@ -5,6 +5,8 @@ declare(strict_types=1);
 /** @var array $data */
 /** @var string $formUrl */
 
+/** @var string $viewMode */
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
@@ -452,7 +454,7 @@ $getEntryName = static function (
             tabindex="0"
             aria-label="รายชื่อทีมหลัก">
 
-            <table class="w-full min-w-[30rem] table-fixed text-left text-menu">
+            <table class="w-full min-w-120 table-fixed text-left text-menu">
 
                 <thead class="bg-background text-muted">
 
@@ -511,7 +513,7 @@ $getEntryName = static function (
 
                                     <div class="min-w-0">
 
-                                        <p class="break-words font-medium">
+                                        <p class="wrap-break-word font-medium">
                                             <?= e($team['name']) ?>
                                         </p>
 
@@ -790,7 +792,7 @@ $getEntryName = static function (
                 tabindex="0"
                 aria-label="ทีมที่เข้าร่วมกีฬา">
 
-                <table class="w-full min-w-[34rem] table-fixed text-left text-menu">
+                <table class="w-full min-w-136 table-fixed text-left text-menu">
 
                     <thead class="bg-background text-muted">
 
@@ -871,7 +873,7 @@ $getEntryName = static function (
 
                                         <div class="min-w-0">
 
-                                            <p class="break-words font-medium">
+                                            <p class="wrap-break-word font-medium">
                                                 <?= e($entryName) ?>
                                             </p>
 
@@ -879,7 +881,7 @@ $getEntryName = static function (
                                                 $entryName !== $defaultEntryName($entry)
                                             ): ?>
 
-                                                <p class="break-words text-caption text-muted">
+                                                <p class="wrap-break-word text-caption text-muted">
                                                     <?= e($entry['team_name']) ?>
                                                 </p>
 
@@ -1400,7 +1402,7 @@ if ($canEntry) {
                         ทีมหลัก
                     </p>
 
-                    <p class="break-words text-menu font-medium">
+                    <p class="wrap-break-word text-menu font-medium">
                         <?= e($entry['team_name']) ?>
                     </p>
 

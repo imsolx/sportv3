@@ -45,12 +45,12 @@ if (!defined('BASE_PATH')) {
                 <p
                     id="shared-confirm-message"
                     data-confirm-message
-                    class="break-words text-body
+                    class="wrap-break-word text-menu
            leading-relaxed text-foreground">
                     คุณต้องการดำเนินการต่อหรือไม่
                 </p>
                 <p id="shared-confirm-detail" data-confirm-detail hidden
-                    class="mt-1 break-words text-caption leading-relaxed text-muted"></p>
+                    class="mt-1 wrap-break-word text-caption leading-relaxed text-muted"></p>
             </div>
 
             <!-- Action Buttons -->

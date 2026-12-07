@@ -119,7 +119,7 @@ $modes = TournamentSportSetupService::MODES;
 
                 <div class="min-w-0">
 
-                    <p class="break-words font-medium">
+                    <p class="wrap-break-word font-medium">
                         <?= e($staff['display_name']) ?>
                     </p>
 
@@ -364,7 +364,7 @@ $modes = TournamentSportSetupService::MODES;
 
                     <p>คะแนนอันดับ: <?= e($rule['rank_points'] ?? '-') ?></p>
 
-                    <p class="whitespace-pre-wrap break-words">
+                    <p class="whitespace-pre-wrap wrap-break-word">
                         <?= e($rule['rules_text'] ?? '') ?>
                     </p>
 

@@ -417,7 +417,7 @@ try {
                 . 'เชื่อมต่อ Staff Backend สำเร็จ'
                 . '</p>'
 
-                . '<p class="mt-2 text-body text-muted">'
+                . '<p class="mt-2 text-menu text-muted">'
                 . 'ระบบอ่านข้อมูลทีมงานได้แล้ว กำลังเตรียมส่วนแสดงผล'
                 . '</p>'
 
@@ -429,7 +429,7 @@ try {
             $content =
                 '<div class="rounded-card border border-border bg-surface p-6">'
 
-                . '<p class="text-body text-danger">'
+                . '<p class="text-menu text-danger">'
 
                 . e((string) (
                     $data['error']

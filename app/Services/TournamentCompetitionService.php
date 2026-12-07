@@ -108,6 +108,16 @@ final class TournamentCompetitionService
         $uid = (string) $context['user']['user_id'];
         $action = $input['action'] ?? null;
 
+        if ($action === 'create_competition_plan') {
+
+            return $this->createCompetitionPlan(
+                $tid,
+                $sid,
+                $uid,
+                $input
+            );
+        }
+
         if ($action === 'create_stage') {
 
             $name = $input['name'] ?? null;
@@ -212,6 +222,136 @@ final class TournamentCompetitionService
 
         throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
     }
+
+
+    /**
+     * ตรวจสอบแผนการแข่งขันจาก Wizard
+     */
+    private function createCompetitionPlan(
+        string $tid,
+        string $sid,
+        string $uid,
+        array $input
+    ): string {
+
+        $name = $input['name'] ?? null;
+        $mode = $input['mode'] ?? null;
+        $payload = $input['plan_json'] ?? null;
+
+        $ruleId = $this->id(
+            $input['expected_rule_id'] ?? null
+        );
+
+        if (
+            !is_string($name)
+            || preg_match('//u', $name) !== 1
+            || trim($name) === ''
+            || mb_strlen(trim($name), 'UTF-8') > 160
+            || !in_array($mode, ['LEAGUE', 'GROUP'], true)
+            || !is_string($payload)
+            || strlen($payload) > 16384
+        ) {
+            throw new DomainException(
+                'ข้อมูลแผนการแข่งขันไม่ถูกต้อง',
+                422
+            );
+        }
+
+        try {
+            $plan = json_decode(
+                $payload,
+                true,
+                8,
+                JSON_THROW_ON_ERROR
+            );
+        } catch (\JsonException $e) {
+            throw new DomainException(
+                'ไม่สามารถอ่านแผนการแข่งขันได้',
+                422
+            );
+        }
+
+        if (
+            !is_array($plan)
+            || array_values($plan) !== $plan
+            || count($plan) > 16
+            || ($mode === 'LEAGUE' && count($plan) !== 1)
+            || ($mode === 'GROUP' && count($plan) < 2)
+        ) {
+            throw new DomainException(
+                'จำนวนกลุ่มไม่ตรงกับรูปแบบการแข่งขัน',
+                422
+            );
+        }
+
+        $ids = [];
+        $seen = [];
+        $normalized = [];
+        $matchCount = 0;
+
+        foreach ($plan as $group) {
+
+            if (
+                !is_array($group)
+                || array_values($group) !== $group
+                || count($group) < 2
+                || count($group) > 32
+            ) {
+                throw new DomainException(
+                    'แต่ละกลุ่มต้องมีอย่างน้อย 2 ทีม',
+                    422
+                );
+            }
+
+            $members = [];
+
+            foreach ($group as $value) {
+
+                $id = $this->id($value);
+
+                if (isset($seen[$id])) {
+                    throw new DomainException(
+                        'มีทีมซ้ำในแผนการแข่งขัน',
+                        422
+                    );
+                }
+
+                $seen[$id] = true;
+                $members[] = $id;
+                $ids[] = $id;
+            }
+
+            $normalized[] = $members;
+
+            $n = count($members);
+
+            $matchCount += intdiv($n * ($n - 1), 2);
+        }
+
+        if (count($ids) < 2 || count($ids) > 32) {
+            throw new DomainException(
+                'รองรับทีมแข่งขัน 2–32 ทีมต่อรอบ',
+                422
+            );
+        }
+
+        $this->competition->createStage(
+            $tid,
+            $sid,
+            $uid,
+            trim($name),
+            'ROUND_ROBIN',
+            $ids,
+            $normalized,
+            $ruleId
+        );
+
+        return 'สร้างการแข่งขันสำเร็จ '
+            . $matchCount
+            . ' แมตช์';
+    }
+
+
 
     private function id(mixed $value): string
     {
