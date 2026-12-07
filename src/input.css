@@ -27,6 +27,10 @@
     --container-content: 64rem;
     --container-auth: 26.25rem;
 
+    /* Dialog Size System */
+    --container-dialog-sm: 24rem;
+    --container-dialog-md: 28rem;
+    --container-dialog-lg: 40rem;
     --spacing-sidebar: 16rem;
     --spacing-sidebar-collapsed: 4.5rem;
 
@@ -36,6 +40,12 @@
 
     --spacing-section: 1.5rem;
     --spacing-card: 1.5rem;
+
+    /* Dialog Spacing System */
+    --spacing-dialog-mobile: 1rem;
+    --spacing-dialog-desktop: 1.25rem;
+    --spacing-dialog-gap: 1rem;
+    --spacing-dialog-action: 0.5rem;
 
     /* ------------------------------------
        2. Typography
@@ -146,5 +156,81 @@
     body {
         font-family: var(--font-sans);
         color: var(--color-foreground);
+    }
+
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]):enabled:not(
+            [aria-disabled="true"]
+        ),
+    :where(a[href], summary, [role="button"]):not(:disabled):not([disabled]):not([aria-disabled="true"]) {
+        cursor: pointer;
+    }
+}
+
+/* Style the viewport and any scrollable area without hiding the scrollbar. */
+@media (forced-colors: none) {
+    :root {
+        scrollbar-color: color-mix(in srgb, var(--color-muted) 44%, transparent) transparent;
+    }
+
+    :where(*) {
+        scrollbar-width: thin;
+    }
+
+    :where(
+        dialog,
+        textarea,
+        select[multiple],
+        [class*="overflow-auto"],
+        [class*="overflow-scroll"],
+        [class*="overflow-x-auto"],
+        [class*="overflow-x-scroll"],
+        [class*="overflow-y-auto"],
+        [class*="overflow-y-scroll"]
+    ):is(:hover, :focus-within) {
+        scrollbar-color: var(--color-muted) transparent;
+    }
+}
+
+
+/* The native scrollbar stays available until the scroll indicator is ready. */
+.scroll-indicator {
+    display: none;
+}
+
+@media (forced-colors: none) {
+    :root.has-scroll-indicators,
+    :root.has-scroll-indicators :where(*) {
+        scrollbar-width: none;
+    }
+
+    .scroll-indicator {
+        display: block;
+        position: fixed;
+        inset: 0 auto auto 0;
+        z-index: 60;
+        pointer-events: none;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--color-muted) 15%, transparent);
+        opacity: 0;
+    }
+
+    .scroll-indicator.is-visible {
+        opacity: 1;
+    }
+
+    .scroll-indicator--vertical {
+        width: 4px;
+        height: var(--scroll-indicator-length);
+    }
+
+    .scroll-indicator--horizontal {
+        width: var(--scroll-indicator-length);
+        height: 4px;
+    }
+}
+
+@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+    .scroll-indicator {
+        transition: opacity 160ms ease-out;
     }
 }

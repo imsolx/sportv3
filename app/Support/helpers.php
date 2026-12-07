@@ -14,6 +14,33 @@ function e(string $value): string
     );
 }
 
+
+// Restore Thai text affected by UTF-8 being decoded as ISO-8859-11.
+// This is for display only: keep stored values and form concurrency tokens raw.
+function readable_text(string $value): string
+{
+    if (!function_exists('iconv')) {
+        return $value;
+    }
+
+    // A mixed label may contain both valid Thai and damaged Thai words.
+    return preg_replace_callback('/[^\s]+/u', static function (array $match): string {
+        $word = $match[0];
+
+        // Leave characters outside the legacy Thai encoding (emoji, etc.) intact.
+        if (preg_match('/[^\x{0000}-\x{00A0}\x{0E01}-\x{0E3A}\x{0E3F}-\x{0E5B}]/u', $word) === 1) {
+            return $word;
+        }
+        $decoded = @iconv('UTF-8', 'ISO-8859-11', $word);
+
+        return $decoded !== false
+            && preg_match('//u', $decoded) === 1
+            && preg_match('/[\x{0E00}-\x{0E7F}]/u', $decoded) === 1
+            ? $decoded
+            : $word;
+    }, $value) ?? $value;
+}
+
 function post_string(string $key): string
 {
     $value = $_POST[$key] ?? '';

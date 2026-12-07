@@ -100,6 +100,7 @@ $hasSidebar = trim($dashboardSidebar) !== '';
 
     <?php endif; ?>
 
+    <?php require dirname(__DIR__) . '/components/scroll-indicator-script.php'; ?>
 </head>
 
 <body class="flex min-h-dvh w-full flex-col

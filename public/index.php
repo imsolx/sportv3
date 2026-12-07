@@ -27,6 +27,7 @@ try {
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
     <link rel="stylesheet" href="assets/css/styles.css">
     <title>ระบบกีฬา V3</title>
+    <?php require dirname(__DIR__) . '/app/Views/components/scroll-indicator-script.php'; ?>
 </head>
 
 <body class="min-h-screen bg-slate-50 p-6 text-slate-900">

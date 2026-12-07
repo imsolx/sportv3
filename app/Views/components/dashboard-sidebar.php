@@ -43,28 +43,27 @@ if (!is_array($plannedMenus)) {
 // เปิดใช้งานเมนูจัดการทัวร์นาเมนท์
 // ==========================================
 
-$managementMenu = null;
-
+$readyMenus = [];
 $remainingPlannedMenus = [];
+$readyPaths = [
+    'tournament' => 'tournament-management.php',
+    'staff' => 'tournament-staff.php',
+    'sports' => 'tournament-sports.php',
+    'teams' => 'tournament-teams.php',
+    'competitions' => 'tournament-competitions.php',
+];
 
 foreach ($plannedMenus as $menu) {
-
-    if (($menu['key'] ?? '') === 'tournament') {
-
-        $managementMenu = $menu;
-
+    $key = $menu['key'] ?? '';
+    if (isset($readyPaths[$key])) {
+        $readyMenus[] = $menu + [
+            'url' => $readyPaths[$key] . '?tournament_id=' . rawurlencode($sidebarTournamentId),
+        ];
         continue;
     }
-
     $remainingPlannedMenus[] = $menu;
 }
 
-$managementUrl =
-    'tournament-management.php?tournament_id='
-    . rawurlencode($sidebarTournamentId);
-
-$isManagementActive =
-    ($data['active_menu'] ?? '') === 'tournament';
 
 // URL หน้าภาพรวมโครงการ
 $overviewUrl = 'tournament-dashboard.php?tournament_id='
@@ -96,7 +95,7 @@ $menuIconClass = '
 // ซ่อนข้อความเมื่อ Sidebar ถูกย่อ
 $menuLabelClass = '
     min-w-0 truncate leading-relaxed
-    lg:[[data-collapsed=true]_&]:sr-only
+    lg:in-data-[collapsed=true]:sr-only
 ';
 
 // เมนูปกติ
@@ -133,7 +132,7 @@ $focusClass = '
 
 <!-- Sidebar Navigation Container -->
 <div class="flex min-w-0 flex-col gap-4 p-4
-            lg:[[data-collapsed=true]_&]:px-2">
+            lg:in-data-[collapsed=true]:px-2">
 
     <!-- กลับรายการโครงการ -->
     <a
@@ -170,7 +169,7 @@ $focusClass = '
         <p class="mb-2 px-3
                   text-caption font-medium
                   text-muted
-                  lg:[[data-collapsed=true]_&]:sr-only">
+                  lg:in-data-[collapsed=true]:sr-only">
 
             การจัดการโครงการ
 
@@ -217,38 +216,39 @@ $focusClass = '
 
             </li>
 
-            <?php if ($managementMenu !== null): ?>
-                <!-- เมนูจัดการทัวร์นาเมนท์ -->
+            <?php foreach ($readyMenus as $menu): ?>
+                <?php $isActive = $activeMenu === $menu['key']; ?>
+                <!-- เมนูจัดการที่เปิดใช้งาน -->
                 <li>
                     <a
-                        href="<?= e($managementUrl) ?>"
-                        title="<?= e($managementMenu['label']) ?>"
+                        href="<?= e($menu['url']) ?>"
+                        title="<?= e($menu['label']) ?>"
 
-                        <?php if ($isManagementActive): ?>
+                        <?php if ($isActive): ?>
                         aria-current="page"
                         <?php endif; ?>
 
                         class="<?= e($menuItemClass) ?>
                                <?= e(
-                                    $isManagementActive
+                                    $isActive
                                         ? $activeMenuClass
                                         : $normalMenuClass
                                 ) ?>
                                <?= e($focusClass) ?>">
 
                         <i
-                            class="<?= e($managementMenu['icon']) ?>
+                            class="<?= e($menu['icon']) ?>
                                    <?= e($menuIconClass) ?>"
                             aria-hidden="true">
                         </i>
 
                         <span class="<?= e($menuLabelClass) ?>">
-                            <?= e($managementMenu['label']) ?>
+                            <?= e($menu['label']) ?>
                         </span>
 
                     </a>
                 </li>
-            <?php endif; ?>
+            <?php endforeach; ?>
 
         </ul>
 
@@ -264,7 +264,7 @@ $focusClass = '
                 <p class="mb-2 px-3
                           text-caption font-medium
                           text-muted
-                          lg:[[data-collapsed=true]_&]:sr-only">
+                          lg:in-data-[collapsed=true]:sr-only">
 
                     กำลังพัฒนา
 

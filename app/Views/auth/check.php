@@ -26,6 +26,7 @@
     <link rel="preload" href="assets/fonts/prompt/prompt-thai-400.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
     <link rel="stylesheet" href="assets/css/styles.css">
+    <?php require dirname(__DIR__) . '/components/scroll-indicator-script.php'; ?>
 </head>
 
 <body class="min-h-screen bg-slate-100 text-slate-900">
