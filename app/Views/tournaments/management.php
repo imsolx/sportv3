@@ -14,6 +14,8 @@ declare(strict_types=1);
  * @var array $data
  */
 
+/** @var array $data */
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;

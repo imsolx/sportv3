@@ -88,47 +88,103 @@ final class TournamentSportService
 
 
 
+
     // ==========================================
-    // 1.1 เพิ่มรายการกีฬา
+    // 1.1.1 เพิ่มหลายรายการกีฬา
     // ==========================================
 
-    public function createForCurrentUser(
+    public function createBatchForCurrentUser(
         string $tournamentId,
         array $input
-    ): string {
+    ): array {
 
         $context = $this->getEditableContext(
             $tournamentId
         );
 
-        $sportId = $this->validateId(
-            $input['sport_id'] ?? null
-        );
+        $events = $input['events'] ?? null;
+        $count = $input['batch_count'] ?? null;
 
-        $eventCode = $this->validateEventCode(
-            $input['event_code'] ?? null
-        );
+        if (
+            !is_array($events)
+            || !is_string($count)
+            || !preg_match('/\A[1-9][0-9]?\z/', $count)
+            || (int) $count !== count($events)
+            || count($events) > 50
+        ) {
+            throw new DomainException(
+                'จำนวนรายการกีฬาไม่ถูกต้อง',
+                422
+            );
+        }
 
-        $displayName = $this->validateText(
-            $input['display_name'] ?? null,
-            160,
-            'ชื่อรายการกีฬา'
-        );
+        $rows = [];
 
-        $categoryLabel = $this->validateText(
-            $input['category_label'] ?? null,
-            100,
-            'ประเภทการแข่งขัน',
-            false
-        );
+        foreach ($events as $event) {
 
-        return $this->sports->createSport(
-            (string) $context['tournament']['tournament_id'],
+            if (!is_array($event)) {
+                throw new DomainException(
+                    'ข้อมูลรายการกีฬาไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            $sportId = $this->validateId(
+                $event['sport_id'] ?? null
+            );
+
+            $name = $this->validateText(
+                $event['display_name'] ?? null,
+                160,
+                'ชื่อรายการกีฬา'
+            );
+
+            $category = $this->validateText(
+                $event['category_label'] ?? null,
+                100,
+                'ประเภทการแข่งขัน',
+                false
+            );
+
+            $code = $event['event_code'] ?? '';
+
+            if (!is_string($code)) {
+                throw new DomainException(
+                    'รหัสรายการกีฬาไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            // สร้างรหัสจากชนิดกีฬาและรายละเอียด
+            // ผู้ใช้งานไม่จำเป็นต้องคิดรหัสเอง
+
+            if (trim($code) === '') {
+
+                $identity = mb_strtolower(
+                    $name . '|' . ($category ?? ''),
+                    'UTF-8'
+                );
+
+                $code = 'SP_' . $sportId . '_'
+                    . strtoupper(substr(
+                        hash('sha256', $identity),
+                        0,
+                        16
+                    ));
+            }
+
+            $rows[] = [
+                'sport_id' => $sportId,
+                'event_code' => $this->validateEventCode($code),
+                'display_name' => $name,
+                'category_label' => $category,
+            ];
+        }
+
+        return $this->sports->createSports(
+            $tournamentId,
             $context['user_id'],
-            $sportId,
-            $eventCode,
-            $displayName,
-            $categoryLabel
+            $rows
         );
     }
 

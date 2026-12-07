@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Services\TournamentSportSetupService;
 
+/** @var array $data */
+/** @var string $url */
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;

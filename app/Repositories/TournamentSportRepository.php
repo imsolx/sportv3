@@ -77,7 +77,15 @@ final class TournamentSportRepository
 
                 ts.created_at,
 
-                ts.updated_at
+                ts.updated_at,
+
+                (
+                    SELECT COUNT(*)
+                    FROM team_sport_entries AS e
+                    WHERE e.tournament_id = ts.tournament_id
+                    AND e.tournament_sport_id = ts.tournament_sport_id
+                    AND e.status IN ('REGISTERED', 'CONFIRMED')
+                ) AS entry_count
 
              FROM tournament_sports AS ts
 
@@ -265,9 +273,8 @@ final class TournamentSportRepository
 
 
 
-    // ==========================================
-    // 3. เพิ่มรายการกีฬาเข้าสู่ทัวร์นาเมนท์
-    // ==========================================
+
+    // เพิ่มรายการเดียวผ่านกลไก Transaction กลาง
 
     public function createSport(
         string $tournamentId,
@@ -278,59 +285,104 @@ final class TournamentSportRepository
         ?string $categoryLabel = null
     ): string {
 
-        if (!$this->validId($sportId)) {
+        $ids = $this->createSports(
+            $tournamentId,
+            $actorUserId,
+            [[
+                'sport_id' => $sportId,
+                'event_code' => $eventCode,
+                'display_name' => $displayName,
+                'category_label' => $categoryLabel,
+            ]],
+            false
+        );
+
+        return $ids[0];
+    }
+
+
+    // ==========================================
+    // 3.0 เพิ่มหลายรายการกีฬาใน Transaction เดียว
+    // ==========================================
+
+    public function createSports(
+        string $tournamentId,
+        string $actorUserId,
+        array $events,
+        bool $checkIdentity = true
+    ): array {
+
+        if (count($events) < 1 || count($events) > 50) {
             throw new DomainException(
-                'รหัสกีฬาไม่ถูกต้อง',
+                'เพิ่มกีฬาได้ครั้งละ 1–50 รายการ',
                 422
             );
         }
 
-        $eventCode = strtoupper(trim($eventCode));
-        $displayName = trim($displayName);
+        $rows = [];
 
-        $categoryLabel = $categoryLabel === null
-            ? null
-            : trim($categoryLabel);
+        foreach ($events as $event) {
 
-        if ($categoryLabel === '') {
-            $categoryLabel = null;
-        }
+            if (
+                !is_array($event)
+                || !is_string($event['sport_id'] ?? null)
+                || !is_string($event['event_code'] ?? null)
+                || !is_string($event['display_name'] ?? null)
+                || (
+                    isset($event['category_label'])
+                    && !is_string($event['category_label'])
+                )
+            ) {
+                throw new DomainException(
+                    'ข้อมูลรายการกีฬาไม่ถูกต้อง',
+                    422
+                );
+            }
 
-        // ตรวจสอบรูปแบบข้อมูลก่อนเริ่ม Transaction
-        if (
-            preg_match(
-                '/\A[A-Z0-9][A-Z0-9_-]{0,79}\z/',
-                $eventCode
-            ) !== 1
-        ) {
-            throw new DomainException(
-                'รหัสรายการกีฬาไม่ถูกต้อง',
-                422
+            $sportId = $event['sport_id'];
+
+            $code = strtoupper(
+                trim($event['event_code'])
             );
-        }
 
-        if (
-            $displayName === ''
-            || preg_match('//u', $displayName) !== 1
-            || mb_strlen($displayName, 'UTF-8') > 160
-        ) {
-            throw new DomainException(
-                'ชื่อรายการกีฬาไม่ถูกต้อง',
-                422
-            );
-        }
+            $name = trim($event['display_name']);
 
-        if (
-            $categoryLabel !== null
-            && (
-                preg_match('//u', $categoryLabel) !== 1
-                || mb_strlen($categoryLabel, 'UTF-8') > 100
-            )
-        ) {
-            throw new DomainException(
-                'ประเภทการแข่งขันไม่ถูกต้อง',
-                422
+            $category = trim(
+                $event['category_label'] ?? ''
             );
+
+            $category = $category === ''
+                ? null : $category;
+
+            if (
+                !$this->validId($sportId)
+                || !preg_match(
+                    '/\A[A-Z0-9][A-Z0-9_-]{0,79}\z/',
+                    $code
+                )
+                || $name === ''
+                || preg_match('//u', $name) !== 1
+                || mb_strlen($name, 'UTF-8') > 160
+                || (
+                    $category !== null
+                    && (
+                        preg_match('//u', $category) !== 1
+                        || mb_strlen($category, 'UTF-8') > 100
+                    )
+                )
+            ) {
+                throw new DomainException(
+                    'ข้อมูลรายการกีฬาไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            $rows[] = [
+                'sport_id' => $sportId,
+                'event_code' => $code,
+                'display_name' => $name,
+                'category_label' => $category,
+            ];
         }
 
         return $this->writeTransaction(
@@ -340,63 +392,40 @@ final class TournamentSportRepository
             function () use (
                 $tournamentId,
                 $actorUserId,
-                $sportId,
-                $eventCode,
-                $displayName,
-                $categoryLabel
-            ): string {
+                $rows,
+                $checkIdentity
+            ): array {
 
-                // ตรวจสอบกีฬาต้นแบบ
-                $statement = $this->pdo->prepare(
+                $ids = [];
+
+                $master = $this->pdo->prepare(
                     "SELECT sport_id
-
                      FROM sports
-
-                     WHERE sport_id = :sport_id
+                     WHERE sport_id = ?
                        AND is_active = 1
-
-                     LIMIT 1 FOR UPDATE"
+                     FOR UPDATE"
                 );
 
-                $statement->execute([
-                    'sport_id' => $sportId,
-                ]);
-
-                if ($statement->fetchColumn() === false) {
-                    throw new DomainException(
-                        'ไม่พบกีฬาต้นแบบที่พร้อมใช้งาน',
-                        422
-                    );
-                }
-
-                // ป้องกันรหัสรายการซ้ำภายในโครงการ
-                $statement = $this->pdo->prepare(
+                $duplicate = $this->pdo->prepare(
                     "SELECT tournament_sport_id
-
                      FROM tournament_sports
-
-                     WHERE tournament_id = :tournament_id
-                       AND event_code = :event_code
-
+                     WHERE tournament_id = ?
+                       AND event_code = ?
                      LIMIT 1 FOR UPDATE"
                 );
 
-                $statement->execute([
-                    'tournament_id' => $tournamentId,
-                    'event_code' => $eventCode,
-                ]);
+                $sameEvent = $this->pdo->prepare(
+                    "SELECT tournament_sport_id
+                     FROM tournament_sports
+                     WHERE tournament_id = ?
+                       AND sport_id = ?
+                       AND display_name = ?
+                       AND category_label <=> ?
+                     LIMIT 1 FOR UPDATE"
+                );
 
-                if ($statement->fetchColumn() !== false) {
-                    throw new DomainException(
-                        'รหัสรายการกีฬานี้ถูกใช้งานแล้ว',
-                        409
-                    );
-                }
-
-                // สร้างรายการกีฬาภายในโครงการ
-                $statement = $this->pdo->prepare(
+                $insert = $this->pdo->prepare(
                     "INSERT INTO tournament_sports (
-
                         tournament_id,
                         sport_id,
                         event_code,
@@ -404,64 +433,101 @@ final class TournamentSportRepository
                         category_label,
                         is_active,
                         competition_status
-
                      ) VALUES (
-
-                        :tournament_id,
-                        :sport_id,
-                        :event_code,
-                        :display_name,
-                        :category_label,
-                        1,
-                        'PREPARING'
-
+                        ?, ?, ?, ?, ?, 1, 'PREPARING'
                      )"
                 );
 
-                $statement->execute([
-                    'tournament_id' => $tournamentId,
-                    'sport_id' => $sportId,
-                    'event_code' => $eventCode,
-                    'display_name' => $displayName,
-                    'category_label' => $categoryLabel,
-                ]);
+                foreach ($rows as $row) {
 
-                $tournamentSportId =
-                    (string) $this->pdo->lastInsertId();
+                    // ตรวจสอบกีฬาต้นแบบ
+                    $master->execute([
+                        $row['sport_id'],
+                    ]);
 
-                if (!$this->validId($tournamentSportId)) {
-                    throw new RuntimeException(
-                        'Unable to retrieve tournament sport ID.'
+                    if ($master->fetchColumn() === false) {
+                        throw new DomainException(
+                            'กีฬาต้นแบบไม่พร้อมใช้งาน: '
+                                . $row['display_name'],
+                            422
+                        );
+                    }
+
+                    // ตรวจสอบรหัสซ้ำทั้งในฐานข้อมูลและ Batch
+                    $duplicate->execute([
+                        $tournamentId,
+                        $row['event_code'],
+                    ]);
+
+                    if ($duplicate->fetchColumn() !== false) {
+                        throw new DomainException(
+                            'รหัสรายการกีฬาซ้ำ: '
+                                . $row['event_code'],
+                            409
+                        );
+                    }
+
+                    if ($checkIdentity) {
+
+                        $sameEvent->execute([
+                            $tournamentId,
+                            $row['sport_id'],
+                            $row['display_name'],
+                            $row['category_label'],
+                        ]);
+
+                        if (
+                            $sameEvent->fetchColumn() !== false
+                        ) {
+                            throw new DomainException(
+                                'มีรายการกีฬานี้แล้ว: '
+                                    . $row['display_name'],
+                                409
+                            );
+                        }
+                    }
+
+                    $insert->execute([
+                        $tournamentId,
+                        $row['sport_id'],
+                        $row['event_code'],
+                        $row['display_name'],
+                        $row['category_label'],
+                    ]);
+
+                    $id = (string) $this->pdo->lastInsertId();
+
+                    if (!$this->validId($id)) {
+                        throw new RuntimeException(
+                            'Unable to retrieve sport ID.'
+                        );
+                    }
+
+                    $this->writeSportAudit(
+                        $tournamentId,
+                        $actorUserId,
+                        $id,
+                        'tournament.sport.created',
+                        null,
+                        $row + [
+                            'is_active' => 1,
+                            'competition_status' => 'PREPARING',
+                        ]
                     );
+
+                    $ids[] = $id;
                 }
 
-                // บันทึกประวัติการเพิ่มกีฬา
-                $this->writeSportAudit(
-                    $tournamentId,
-                    $actorUserId,
-                    $tournamentSportId,
-                    'tournament.sport.created',
-                    null,
-                    [
-                        'sport_id' => $sportId,
-                        'event_code' => $eventCode,
-                        'display_name' => $displayName,
-                        'category_label' => $categoryLabel,
-                        'is_active' => 1,
-                        'competition_status' => 'PREPARING',
-                    ]
-                );
-
-                return $tournamentSportId;
+                return $ids;
             }
         );
     }
 
 
-
     // ==========================================
     // 3.1 แก้ไขรายละเอียดรายการกีฬา
     // ==========================================
+
 
     public function updateSport(
         string $tournamentId,

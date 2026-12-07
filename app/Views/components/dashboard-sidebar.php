@@ -49,6 +49,7 @@ $readyPaths = [
     'tournament' => 'tournament-management.php',
     'staff' => 'tournament-staff.php',
     'sports' => 'tournament-sports.php',
+    'teams' => 'tournament-teams.php',
 ];
 
 foreach ($plannedMenus as $menu) {

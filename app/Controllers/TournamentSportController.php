@@ -95,26 +95,45 @@ final class TournamentSportController
             $action = $_POST['action'] ?? null;
 
             // เก็บข้อมูล Create Form กรณี Validation ไม่ผ่าน
-            if ($action === 'create_sport') {
-                $data['form']['action'] = $action;
+            if ($action === 'create_sports') {
 
-                foreach (
-                    [
-                        'sport_id' => 20,
-                        'event_code' => 320,
-                        'display_name' => 640,
-                        'category_label' => 400,
-                    ] as $key => $max
-                ) {
+                $data['form'] = [
+                    'action' => 'create_sports',
+                    'events' => [],
+                ];
 
-                    $value = $_POST[$key] ?? '';
+                $events = $_POST['events'] ?? [];
 
-                    $data['form'][$key] =
-                        is_string($value)
-                        && strlen($value) <= $max
-                        && preg_match('//u', $value) === 1
-                        ? $value
-                        : '';
+                if (is_array($events)) {
+
+                    foreach (array_slice($events, 0, 50) as $event) {
+
+                        if (!is_array($event)) {
+                            continue;
+                        }
+
+                        $row = [];
+
+                        foreach (
+                            [
+                                'sport_id' => 20,
+                                'display_name' => 640,
+                                'category_label' => 400,
+                                'event_code' => 320,
+                            ] as $key => $limit
+                        ) {
+
+                            $value = $event[$key] ?? '';
+
+                            $row[$key] =
+                                is_string($value)
+                                && strlen($value) <= $limit
+                                && preg_match('//u', $value) === 1
+                                ? $value : '';
+                        }
+
+                        $data['form']['events'][] = $row;
+                    }
                 }
             }
 
@@ -176,10 +195,18 @@ final class TournamentSportController
                 return $this->internalError($data, $accessError);
             }
 
-            $retryCreate =
-                $code === 422
-                && $data['can_edit']
-                && ($data['form']['action'] ?? '') === 'create_sport';
+            $formAction = $data['form']['action'] ?? '';
+
+            $retryCreate = $data['can_edit'] && (
+                (
+                    $code === 422
+                    && $formAction === 'create_sport'
+                )
+                || (
+                    in_array($code, [409, 422], true)
+                    && $formAction === 'create_sports'
+                )
+            );
 
             if (!$retryCreate) {
                 $data['reload_required'] = true;
@@ -205,6 +232,15 @@ final class TournamentSportController
 
                 $this->sports->createForCurrentUser($id, $input);
                 return 'เพิ่มรายการกีฬาสำเร็จ';
+
+            case 'create_sports':
+
+                $ids = $this->sports
+                    ->createBatchForCurrentUser($id, $input);
+
+                return 'เพิ่มรายการกีฬาสำเร็จ '
+                    . count($ids)
+                    . ' รายการ';
 
             case 'update_sport':
 
