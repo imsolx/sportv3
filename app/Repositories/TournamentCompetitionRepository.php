@@ -1,0 +1,657 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use PDO;
+use DomainException;
+use Throwable;
+
+/**
+ * จัดการรอบการแข่งขันและสร้างคู่แข่งขัน
+ * ตรวจสอบสิทธิ์และบันทึกข้อมูลภายใน Transaction
+ */
+final class TournamentCompetitionRepository
+{
+    public function __construct(private PDO $pdo) {}
+
+    private function query(
+        string $sql,
+        array $params = []
+    ): \PDOStatement {
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+
+        return $stmt;
+    }
+
+    private function transaction(callable $operation): mixed
+    {
+        $this->pdo->beginTransaction();
+
+        try {
+            $result = $operation();
+            $this->pdo->commit();
+
+            return $result;
+        } catch (Throwable $e) {
+
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $e;
+        }
+    }
+
+    // ตรวจสอบสิทธิ์ระดับโครงการ
+
+    private function guard(string $tid, string $uid): array
+    {
+        $status = $this->query(
+            "SELECT status FROM tournaments
+             WHERE tournament_id = ?
+             FOR UPDATE",
+            [$tid]
+        )->fetchColumn();
+
+        if ($status === false) {
+            throw new DomainException('ไม่พบโครงการ', 404);
+        }
+
+        $actor = $this->query(
+            "SELECT s.staff_id, s.role_code
+             FROM tournament_staff s
+             JOIN users u
+               ON u.user_id = s.user_id
+               AND u.scope = s.scope
+             JOIN role_permissions p
+               ON p.role_code = s.role_code
+               AND p.scope = s.scope
+             WHERE s.tournament_id = ?
+               AND s.user_id = ?
+               AND s.scope = 'TOURNAMENT'
+               AND s.status = 'ACTIVE'
+               AND u.status = 'ACTIVE'
+               AND s.role_code IN (
+                   'OPERATION_ADMIN', 'SPORT_MANAGER'
+               )
+               AND p.permission_code =
+                   'tournament.competition.manage'
+             LIMIT 1 FOR UPDATE",
+            [$tid, $uid]
+        )->fetch(PDO::FETCH_ASSOC);
+
+        if (!$actor) {
+            throw new DomainException(
+                'ไม่มีสิทธิ์จัดการการแข่งขัน',
+                403
+            );
+        }
+
+        return $actor + ['status' => $status];
+    }
+
+    // ตรวจสอบขอบเขตกีฬาที่ได้รับมอบหมาย
+
+    private function sport(
+        string $tid,
+        string $sid,
+        array $actor,
+        bool $write = false
+    ): array {
+
+        $sport = $this->query(
+            "SELECT * FROM tournament_sports
+             WHERE tournament_id = ?
+               AND tournament_sport_id = ?
+             FOR UPDATE",
+            [$tid, $sid]
+        )->fetch(PDO::FETCH_ASSOC);
+
+        if (!$sport) {
+            throw new DomainException('ไม่พบรายการกีฬา', 404);
+        }
+
+        if ($actor['role_code'] === 'SPORT_MANAGER') {
+
+            $assigned = $this->query(
+                "SELECT staff_id
+                 FROM sport_staff_assignments
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND staff_id = ?
+                   AND duty = 'MANAGER'
+                 FOR UPDATE",
+                [$tid, $sid, $actor['staff_id']]
+            )->fetchColumn();
+
+            if ($assigned === false) {
+                throw new DomainException(
+                    'คุณไม่ได้รับมอบหมายกีฬานี้',
+                    403
+                );
+            }
+        }
+
+        if ($write && (
+            $actor['status'] !== 'DRAFT'
+            || (int) $sport['is_active'] !== 1
+            || $sport['competition_status'] !== 'PREPARING'
+        )) {
+            throw new DomainException(
+                'ไม่สามารถจัดเตรียมการแข่งขันในสถานะปัจจุบัน',
+                409
+            );
+        }
+
+        return $sport;
+    }
+
+    // 1. อ่านข้อมูลหน้าจัดการแข่งขัน
+
+    public function read(
+        string $tid,
+        string $uid,
+        ?string $sid
+    ): array {
+
+        return $this->transaction(function () use (
+            $tid,
+            $uid,
+            $sid
+        ): array {
+
+            $actor = $this->guard($tid, $uid);
+
+            $sql = "SELECT ts.*, s.name_th AS sport_name_th
+                    FROM tournament_sports ts
+                    JOIN sports s ON s.sport_id = ts.sport_id
+                    WHERE ts.tournament_id = ?";
+
+            $params = [$tid];
+
+            if ($actor['role_code'] === 'SPORT_MANAGER') {
+
+                $sql .= " AND EXISTS (
+                    SELECT 1 FROM sport_staff_assignments a
+                    WHERE a.tournament_id = ts.tournament_id
+                      AND a.tournament_sport_id =
+                          ts.tournament_sport_id
+                      AND a.staff_id = ?
+                      AND a.duty = 'MANAGER'
+                )";
+
+                $params[] = $actor['staff_id'];
+            }
+
+            $sports = $this->query(
+                $sql . ' ORDER BY s.name_th, ts.display_name',
+                $params
+            )->fetchAll();
+
+            $selected = $sid ?? (
+                isset($sports[0])
+                ? (string) $sports[0]['tournament_sport_id']
+                : null
+            );
+
+            $sport = $selected === null
+                ? null
+                : $this->sport($tid, $selected, $actor);
+
+            $entries = [];
+            $stages = [];
+            $matches = [];
+            $rule = null;
+
+            if ($selected !== null) {
+
+                $context = [$tid, $selected];
+
+                $entries = $this->query(
+                    "SELECT e.entry_id, e.entry_code,
+                            e.display_name, e.seed_no,
+                            t.name AS team_name
+                     FROM team_sport_entries e
+                     JOIN teams t
+                       ON t.tournament_id = e.tournament_id
+                       AND t.team_id = e.team_id
+                     WHERE e.tournament_id = ?
+                       AND e.tournament_sport_id = ?
+                       AND e.status = 'CONFIRMED'
+                       AND t.is_active = 1
+                     ORDER BY e.seed_no IS NULL,
+                              e.seed_no, t.name, e.entry_code",
+                    $context
+                )->fetchAll();
+
+                $stages = $this->query(
+                    "SELECT s.*,
+                        (SELECT COUNT(*) FROM stage_entries e
+                         WHERE e.stage_id = s.stage_id
+                        ) AS entry_count,
+                        (SELECT COUNT(*) FROM matches m
+                         WHERE m.stage_id = s.stage_id
+                        ) AS match_count
+                     FROM competition_stages s
+                     WHERE s.tournament_id = ?
+                       AND s.tournament_sport_id = ?
+                     ORDER BY s.sort_order, s.stage_id",
+                    $context
+                )->fetchAll();
+
+                $rule = $this->query(
+                    "SELECT rule_id, version_no, scoring_mode
+                     FROM sport_rules
+                     WHERE tournament_id = ?
+                       AND tournament_sport_id = ?
+                     ORDER BY version_no DESC LIMIT 1",
+                    $context
+                )->fetch() ?: null;
+
+                $matches = $this->query(
+                    "SELECT m.match_id, m.stage_id,
+                            m.round_no, m.match_code,
+                            m.status, m.rule_id,
+                            p.slot_no, e.entry_code,
+                            e.display_name,
+                            t.name AS team_name
+                     FROM matches m
+                     LEFT JOIN match_participants p
+                       ON p.tournament_id = m.tournament_id
+                       AND p.tournament_sport_id =
+                           m.tournament_sport_id
+                       AND p.match_id = m.match_id
+                     LEFT JOIN team_sport_entries e
+                       ON e.tournament_id = p.tournament_id
+                       AND e.tournament_sport_id =
+                           p.tournament_sport_id
+                       AND e.entry_id = p.entry_id
+                     LEFT JOIN teams t
+                       ON t.tournament_id = e.tournament_id
+                       AND t.team_id = e.team_id
+                     WHERE m.tournament_id = ?
+                       AND m.tournament_sport_id = ?
+                     ORDER BY m.stage_id, m.round_no,
+                              m.match_id, p.slot_no",
+                    $context
+                )->fetchAll();
+            }
+
+            return [
+                'sports' => $sports,
+                'selected_sport_id' => $selected,
+                'sport' => $sport,
+                'entries' => $entries,
+                'stages' => $stages,
+                'matches' => $matches,
+                'rule' => $rule,
+                'role_code' => $actor['role_code'],
+                'tournament_status' => $actor['status'],
+                'can_edit' => $actor['status'] === 'DRAFT'
+                    && $sport !== null
+                    && (int) $sport['is_active'] === 1
+                    && $sport['competition_status'] === 'PREPARING',
+            ];
+        });
+    }
+
+    // 2. สร้างรอบการแข่งขันพร้อมทีมที่เลือก
+
+    public function createStage(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $name,
+        string $format,
+        array $entryIds
+    ): string {
+
+        return $this->transaction(function () use (
+            $tid,
+            $sid,
+            $uid,
+            $name,
+            $format,
+            $entryIds
+        ): string {
+
+            $actor = $this->guard($tid, $uid);
+            $this->sport($tid, $sid, $actor, true);
+
+            $exists = $this->query(
+                "SELECT stage_id FROM competition_stages
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND name = ?
+                 LIMIT 1 FOR UPDATE",
+                [$tid, $sid, $name]
+            )->fetchColumn();
+
+            if ($exists !== false) {
+                throw new DomainException('ชื่อรอบซ้ำ', 409);
+            }
+
+            foreach ($entryIds as $entryId) {
+
+                $valid = $this->query(
+                    "SELECT e.entry_id
+                     FROM team_sport_entries e
+                     JOIN teams t
+                       ON t.tournament_id = e.tournament_id
+                       AND t.team_id = e.team_id
+                     WHERE e.tournament_id = ?
+                       AND e.tournament_sport_id = ?
+                       AND e.entry_id = ?
+                       AND e.status = 'CONFIRMED'
+                       AND t.is_active = 1
+                     FOR UPDATE",
+                    [$tid, $sid, $entryId]
+                )->fetchColumn();
+
+                if ($valid === false) {
+                    throw new DomainException(
+                        'พบทีมที่ยังไม่ยืนยันหรือไม่อยู่ในกีฬานี้',
+                        409
+                    );
+                }
+            }
+
+            $order = (int) $this->query(
+                "SELECT COALESCE(MAX(sort_order), 0)
+                 FROM competition_stages
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?",
+                [$tid, $sid]
+            )->fetchColumn() + 1;
+
+            $this->query(
+                "INSERT INTO competition_stages (
+                    tournament_id, tournament_sport_id,
+                    name, format, sort_order
+                 ) VALUES (?, ?, ?, ?, ?)",
+                [$tid, $sid, $name, $format, $order]
+            );
+
+            $stageId = (string) $this->pdo->lastInsertId();
+
+            foreach ($entryIds as $entryId) {
+
+                $this->query(
+                    "INSERT INTO stage_entries (
+                        tournament_id, tournament_sport_id,
+                        stage_id, entry_id
+                     ) VALUES (?, ?, ?, ?)",
+                    [$tid, $sid, $stageId, $entryId]
+                );
+            }
+
+            $this->audit(
+                $tid,
+                $uid,
+                'tournament.stage.created',
+                'competition_stages',
+                $stageId,
+                [
+                    'tournament_sport_id' => $sid,
+                    'name' => $name,
+                    'format' => $format,
+                    'entry_ids' => $entryIds,
+                ]
+            );
+
+            return $stageId;
+        });
+    }
+
+    // 3. สร้างคู่แข่งขัน Round Robin แบบพบกันหมดหนึ่งครั้ง
+
+    public function generateRoundRobin(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $stageId
+    ): int {
+
+        return $this->transaction(function () use (
+            $tid,
+            $sid,
+            $uid,
+            $stageId
+        ): int {
+
+            $actor = $this->guard($tid, $uid);
+            $this->sport($tid, $sid, $actor, true);
+
+            $context = [$tid, $sid, $stageId];
+
+            $stage = $this->query(
+                "SELECT * FROM competition_stages
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND stage_id = ?
+                 FOR UPDATE",
+                $context
+            )->fetch();
+
+            if (!$stage) {
+                throw new DomainException('ไม่พบรอบแข่งขัน', 404);
+            }
+
+            if ($stage['format'] !== 'ROUND_ROBIN') {
+                throw new DomainException(
+                    'รอบนี้ไม่ใช่การแข่งขันแบบพบกันหมด',
+                    422
+                );
+            }
+
+            // ป้องกันการสร้างคู่ซ้ำและการข้ามกลุ่ม
+
+            foreach (['matches', 'competition_groups'] as $table) {
+
+                $exists = $this->query(
+                    "SELECT 1 FROM $table
+                     WHERE tournament_id = ?
+                       AND tournament_sport_id = ?
+                       AND stage_id = ?
+                     LIMIT 1 FOR UPDATE",
+                    $context
+                )->fetchColumn();
+
+                if ($exists !== false) {
+                    throw new DomainException(
+                        'รอบนี้มีแมตช์หรือกลุ่มอยู่แล้ว',
+                        409
+                    );
+                }
+            }
+
+            $ruleId = $this->query(
+                "SELECT rule_id FROM sport_rules
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                 ORDER BY version_no DESC
+                 LIMIT 1 FOR UPDATE",
+                [$tid, $sid]
+            )->fetchColumn();
+
+            if ($ruleId === false) {
+                throw new DomainException(
+                    'กรุณากำหนดกติกาการแข่งขันก่อน',
+                    409
+                );
+            }
+
+            $teams = $this->query(
+                "SELECT e.entry_id, e.status, t.is_active
+                 FROM stage_entries se
+                 JOIN team_sport_entries e
+                   ON e.tournament_id = se.tournament_id
+                   AND e.tournament_sport_id =
+                       se.tournament_sport_id
+                   AND e.entry_id = se.entry_id
+                 JOIN teams t
+                   ON t.tournament_id = e.tournament_id
+                   AND t.team_id = e.team_id
+                 WHERE se.tournament_id = ?
+                   AND se.tournament_sport_id = ?
+                   AND se.stage_id = ?
+                 ORDER BY e.seed_no IS NULL,
+                          e.seed_no, e.entry_id
+                 FOR UPDATE",
+                $context
+            )->fetchAll();
+
+            if (count($teams) < 2 || count($teams) > 32) {
+                throw new DomainException(
+                    'สร้างคู่พบกันหมดได้ครั้งละ 2–32 ทีม',
+                    422
+                );
+            }
+
+            $rotation = [];
+
+            foreach ($teams as $team) {
+
+                if (
+                    $team['status'] !== 'CONFIRMED'
+                    || (int) $team['is_active'] !== 1
+                ) {
+                    throw new DomainException(
+                        'พบทีมที่ไม่พร้อมแข่งขัน',
+                        409
+                    );
+                }
+
+                $rotation[] = (string) $team['entry_id'];
+            }
+
+            // จำนวนทีมคี่เพิ่ม BYE เพื่อหมุนรอบ
+            // BYE จะไม่ถูกบันทึกเป็นแมตช์
+
+            if (count($rotation) % 2 !== 0) {
+                $rotation[] = null;
+            }
+
+            $size = count($rotation);
+            $created = 0;
+
+            for ($round = 1; $round < $size; $round++) {
+
+                for ($i = 0; $i < $size / 2; $i++) {
+
+                    $a = $rotation[$i];
+                    $b = $rotation[$size - 1 - $i];
+
+                    if ($a === null || $b === null) {
+                        continue;
+                    }
+
+                    $code = "RR_{$stageId}_{$round}_"
+                        . ($i + 1);
+
+                    $this->query(
+                        "INSERT INTO matches (
+                            tournament_id,
+                            tournament_sport_id,
+                            stage_id, rule_id,
+                            match_code, round_no, status
+                         ) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT')",
+                        [
+                            $tid,
+                            $sid,
+                            $stageId,
+                            $ruleId,
+                            $code,
+                            $round,
+                        ]
+                    );
+
+                    $matchId = (string)
+                    $this->pdo->lastInsertId();
+
+                    foreach ([$a, $b] as $slot => $entryId) {
+
+                        $this->query(
+                            "INSERT INTO match_participants (
+                                tournament_id,
+                                tournament_sport_id,
+                                stage_id, match_id,
+                                entry_id, slot_no
+                             ) VALUES (?, ?, ?, ?, ?, ?)",
+                            [
+                                $tid,
+                                $sid,
+                                $stageId,
+                                $matchId,
+                                $entryId,
+                                $slot + 1,
+                            ]
+                        );
+                    }
+
+                    $this->audit(
+                        $tid,
+                        $uid,
+                        'tournament.match.created',
+                        'matches',
+                        $matchId,
+                        [
+                            'stage_id' => $stageId,
+                            'tournament_sport_id' => $sid,
+                            'rule_id' => (string) $ruleId,
+                            'round_no' => $round,
+                            'entry_ids' => [$a, $b],
+                            'status' => 'DRAFT',
+                        ]
+                    );
+
+                    $created++;
+                }
+
+                // Circle Method: ตรึงทีมแรกและหมุนทีมอื่น
+
+                $last = array_pop($rotation);
+
+                array_splice($rotation, 1, 0, [$last]);
+            }
+
+            return $created;
+        });
+    }
+
+    // 4. Audit Log
+
+    private function audit(
+        string $tid,
+        string $uid,
+        string $action,
+        string $table,
+        string $id,
+        array $after
+    ): void {
+
+        $this->query(
+            "INSERT INTO audit_logs (
+                actor_user_id, tournament_id,
+                action_code, entity_table, entity_key,
+                before_json, after_json
+             ) VALUES (?, ?, ?, ?, ?, NULL, ?)",
+            [
+                $uid,
+                $tid,
+                $action,
+                $table,
+                $id,
+                json_encode(
+                    $after,
+                    JSON_THROW_ON_ERROR
+                        | JSON_UNESCAPED_UNICODE
+                ),
+            ]
+        );
+    }
+}

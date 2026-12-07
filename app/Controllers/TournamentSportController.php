@@ -197,16 +197,9 @@ final class TournamentSportController
 
             $formAction = $data['form']['action'] ?? '';
 
-            $retryCreate = $data['can_edit'] && (
-                (
-                    $code === 422
-                    && $formAction === 'create_sport'
-                )
-                || (
-                    in_array($code, [409, 422], true)
-                    && $formAction === 'create_sports'
-                )
-            );
+            $retryCreate = $data['can_edit']
+                && in_array($code, [409, 422], true)
+                && $formAction === 'create_sports';
 
             if (!$retryCreate) {
                 $data['reload_required'] = true;
@@ -227,11 +220,6 @@ final class TournamentSportController
     ): string {
 
         switch ($action) {
-
-            case 'create_sport':
-
-                $this->sports->createForCurrentUser($id, $input);
-                return 'เพิ่มรายการกีฬาสำเร็จ';
 
             case 'create_sports':
 
