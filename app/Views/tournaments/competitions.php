@@ -38,17 +38,15 @@ foreach ($data['sports'] as $sport) {
 
 // จัดกลุ่มข้อมูลสำหรับแสดงผล
 
-$getEntryName = static function (array $entry): string {
-
-    $custom = trim((string) ($entry['display_name'] ?? ''));
-
-    if ($custom !== '') {
-        return $custom;
-    }
+$getEntryName = static function (
+    array $entry
+): string {
 
     $name = (string) ($entry['team_name'] ?? '');
 
+    // แยกแยะทีมย่อยจากข้อมูลรุ่นเดิมเท่านั้น
     if ((int) ($entry['team_entry_count'] ?? 0) > 1) {
+
         $name .= ' ' . $entry['entry_code'];
     }
 
@@ -604,7 +602,6 @@ foreach ($data['matches'] as $row) {
                             </th>
 
                             <tr>
-
                                 <th scope="col" class="p-3">
                                     รอบ
                                 </th>

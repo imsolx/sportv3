@@ -613,72 +613,7 @@ final class TournamentTeamRepository
                 }
 
 
-                if ($action === 'rename_entry') {
-
-                    if (!in_array(
-                        $entry['status'],
-                        ['REGISTERED', 'CONFIRMED'],
-                        true
-                    )) {
-                        throw new DomainException(
-                            'ไม่สามารถแก้ไขชื่อทีมในสถานะปัจจุบัน',
-                            409
-                        );
-                    }
-
-                    $stmt = $this->query(
-                        "UPDATE team_sport_entries
-         SET display_name = ?
-         WHERE tournament_id = ?
-           AND tournament_sport_id = ?
-           AND entry_id = ?",
-                        [
-                            $input['display_name'],
-                            $tid,
-                            $sid,
-                            $entryId,
-                        ]
-                    );
-                } elseif ($action === 'update_entry') {
-
-
-                    if (!in_array(
-                        $entry['status'],
-                        ['REGISTERED', 'CONFIRMED'],
-                        true
-                    )) {
-                        throw new DomainException(
-                            'ไม่สามารถแก้ไขทีมที่ถอนหรือตัดสิทธิ์แล้ว',
-                            409
-                        );
-                    }
-
-                    $this->assertEntryCode(
-                        $tid,
-                        $sid,
-                        (string) $entry['team_id'],
-                        $input['entry_code'],
-                        $entryId
-                    );
-
-                    $stmt = $this->query(
-                        "UPDATE team_sport_entries
-                         SET entry_code = ?,
-                             display_name = ?,
-                             seed_no = ?
-                         WHERE tournament_id = ?
-                           AND tournament_sport_id = ?
-                           AND entry_id = ?",
-                        [
-                            $input['entry_code'],
-                            $input['display_name'],
-                            $input['seed_no'],
-                            $tid,
-                            $sid,
-                            $entryId,
-                        ]
-                    );
-                } elseif ($action === 'set_entry_status') {
+                if ($action === 'set_entry_status') {
 
                     $target = $input['status'];
 
@@ -723,6 +658,31 @@ final class TournamentTeamRepository
                         ['REGISTERED', 'CONFIRMED'],
                         true
                     )) {
+
+                        $duplicate = $this->query(
+                            "SELECT entry_id
+         FROM team_sport_entries
+         WHERE tournament_id = ?
+           AND tournament_sport_id = ?
+           AND team_id = ?
+           AND entry_id <> ?
+           AND status IN ('REGISTERED', 'CONFIRMED')
+         LIMIT 1 FOR UPDATE",
+                            [
+                                $tid,
+                                $sid,
+                                $entry['team_id'],
+                                $entryId,
+                            ]
+                        )->fetchColumn();
+
+                        if ($duplicate !== false) {
+
+                            throw new DomainException(
+                                'ทีมนี้มีสิทธิ์เข้าร่วมรายการแข่งขันอยู่แล้ว',
+                                409
+                            );
+                        }
 
                         $active = $this->query(
                             "SELECT is_active

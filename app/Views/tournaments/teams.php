@@ -335,13 +335,7 @@ $getEntryName = static function (
     array $entry
 ) use ($defaultEntryName): string {
 
-    $custom = trim(
-        (string) ($entry['display_name'] ?? '')
-    );
-
-    return $custom !== ''
-        ? $custom
-        : $defaultEntryName($entry);
+    return $defaultEntryName($entry);
 };
 ?>
 
@@ -877,17 +871,7 @@ $getEntryName = static function (
                                                 <?= e($entryName) ?>
                                             </p>
 
-                                            <?php if (
-                                                $entryName !== $defaultEntryName($entry)
-                                            ): ?>
-
-                                                <p class="wrap-break-word text-caption text-muted">
-                                                    <?= e($entry['team_name']) ?>
-                                                </p>
-
-                                            <?php endif; ?>
-
-                                        </div>
+                                            </div>
 
                                     </div>
 
@@ -1165,12 +1149,11 @@ if ($canEntry) {
 
         $entryName = $getEntryName($entry);
 
-        $canRename = in_array(
+        $isParticipating = in_array(
             $entry['status'],
             ['REGISTERED', 'CONFIRMED'],
             true
         );
-
         $targets = match ($entry['status']) {
 
             'REGISTERED' => [
@@ -1210,7 +1193,7 @@ if ($canEntry) {
             default => [],
         };
 
-        if ($isAdmin && $canRename) {
+        if ($isAdmin && $isParticipating) {
 
             $targets['DISQUALIFIED'] = [
                 'ตัดสิทธิ์ทีม',
@@ -1241,7 +1224,7 @@ if ($canEntry) {
                 $entry,
                 $entryId,
                 $entryName,
-                $canRename,
+
                 $targets,
                 $formUrl,
                 $hidden
@@ -1250,23 +1233,7 @@ if ($canEntry) {
 
             <div class="space-y-1">
 
-                <?php if ($canRename): ?>
 
-                    <button
-                        type="button"
-                        data-dialog-open
-                        aria-haspopup="dialog"
-                        aria-controls="entry-rename-<?= e($entryId) ?>"
-                        class="flex min-h-control w-full items-center gap-3 rounded-control px-3 py-2 text-left text-menu hover:bg-nav-hover">
-
-                        <i class="fa-solid fa-pen w-5 text-muted"
-                            aria-hidden="true"></i>
-
-                        แก้ไขชื่อทีม
-
-                    </button>
-
-                <?php endif; ?>
 
                 <?php foreach (
                     $targets as $target => $option
@@ -1337,125 +1304,6 @@ if ($canEntry) {
             </div>
 
         <?php
-            },
-        ];
-
-        require BASE_PATH
-            . '/app/Views/components/dialog.php';
-
-
-        // ==================================
-        // 2. Rename Team Form
-        // ==================================
-
-        if (!$canRename) {
-            continue;
-        }
-
-        $defaultName = $defaultEntryName($entry);
-
-        $dialog = [
-            'id' => 'entry-rename-' . $entryId,
-
-            'title' => 'แก้ไขชื่อทีม',
-
-            'description' =>
-            $data['sport']['display_name'] ?? '',
-
-            'size' => 'md',
-
-            'show_close' => false,
-
-            'backdrop_close' => false,
-
-            'render' => static function () use (
-                $entry,
-                $entryId,
-                $defaultName,
-                $formUrl,
-                $hidden,
-                $input,
-                $primary,
-                $secondary
-            ): void {
-        ?>
-
-            <form
-                method="post"
-                action="<?= e($formUrl) ?>"
-                class="space-y-4">
-
-                <?php $hidden([
-                    'action' =>
-                    'rename_entry',
-
-                    'entry_id' =>
-                    $entryId,
-
-                    'expected_updated_at' =>
-                    $entry['updated_at'],
-                ]); ?>
-
-                <div class="space-y-1">
-
-                    <p class="text-caption text-muted">
-                        ทีมหลัก
-                    </p>
-
-                    <p class="wrap-break-word text-menu font-medium">
-                        <?= e($entry['team_name']) ?>
-                    </p>
-
-                </div>
-
-                <label class="grid gap-2 text-menu">
-
-                    <span class="font-medium">
-                        ชื่อที่ใช้แข่งขัน
-                    </span>
-
-                    <input
-                        type="text"
-                        name="display_name"
-                        maxlength="160"
-                        autofocus
-                        placeholder="<?= e($defaultName) ?>"
-                        value="<?= e($entry['display_name'] ?? '') ?>"
-                        class="<?= e($input) ?>">
-
-                    <span class="text-caption text-muted">
-
-                        เว้นว่างเพื่อใช้ชื่อ
-                        <?= e($defaultName) ?>
-
-                    </span>
-
-                </label>
-
-                <div class="flex justify-end gap-2">
-
-                    <button
-                        type="button"
-                        data-dialog-close
-                        class="<?= e($secondary) ?>">
-
-                        ยกเลิก
-
-                    </button>
-
-                    <button
-                        type="submit"
-                        class="<?= e($primary) ?>">
-
-                        บันทึกการแก้ไข
-
-                    </button>
-
-                </div>
-
-            </form>
-
-    <?php
             },
         ];
 

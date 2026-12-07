@@ -212,7 +212,7 @@ final class TournamentCompetitionRepository
                 $context = [$tid, $selected];
 
                 $entries = $this->query(
-                    "SELECT e.entry_id, e.entry_code,
+                    "SELECT e.entry_id, e.team_id, e.entry_code,
                             e.display_name, e.seed_no,
                             t.name AS team_name,
                             (
@@ -343,6 +343,7 @@ final class TournamentCompetitionRepository
         string $uid,
         string $name,
         string $format,
+
         array $entryIds,
         ?array $plan = null,
         ?string $expectedRuleId = null
@@ -458,30 +459,47 @@ final class TournamentCompetitionRepository
                 throw new DomainException('ชื่อรอบซ้ำ', 409);
             }
 
+
+            $seenTeams = [];
+
             foreach ($entryIds as $entryId) {
 
                 $valid = $this->query(
-                    "SELECT e.entry_id
-                     FROM team_sport_entries e
-                     JOIN teams t
-                       ON t.tournament_id = e.tournament_id
-                       AND t.team_id = e.team_id
-                     WHERE e.tournament_id = ?
-                       AND e.tournament_sport_id = ?
-                       AND e.entry_id = ?
-                       AND e.status = 'CONFIRMED'
-                       AND t.is_active = 1
-                     FOR UPDATE",
+                    "SELECT e.team_id
+         FROM team_sport_entries e
+         JOIN teams t
+           ON t.tournament_id = e.tournament_id
+           AND t.team_id = e.team_id
+         WHERE e.tournament_id = ?
+           AND e.tournament_sport_id = ?
+           AND e.entry_id = ?
+           AND e.status = 'CONFIRMED'
+           AND t.is_active = 1
+         FOR UPDATE",
                     [$tid, $sid, $entryId]
                 )->fetchColumn();
 
                 if ($valid === false) {
+
                     throw new DomainException(
-                        'พบทีมที่ยังไม่ยืนยันหรือไม่อยู่ในกีฬานี้',
+                        'พบทีมที่ยังไม่พร้อมแข่งขัน',
                         409
                     );
                 }
+
+                $teamId = (string) $valid;
+
+                if (isset($seenTeams[$teamId])) {
+
+                    throw new DomainException(
+                        'พบทีมเดียวกันซ้ำในรอบการแข่งขัน',
+                        409
+                    );
+                }
+
+                $seenTeams[$teamId] = true;
             }
+
 
             $order = (int) $this->query(
                 "SELECT COALESCE(MAX(sort_order), 0)
@@ -706,6 +724,7 @@ final class TournamentCompetitionRepository
         $teams = $this->query(
             "SELECT
                 e.entry_id,
+                e.team_id,
                 e.status,
                 e.seed_no,
                 t.is_active
@@ -749,6 +768,20 @@ final class TournamentCompetitionRepository
                     409
                 );
             }
+        }
+
+        // ป้องกันทีมเดียวกันเข้าร่วมรอบการแข่งขันซ้ำ
+        $teamIds = array_map(
+            'strval',
+            array_column($teams, 'team_id')
+        );
+
+        if (count(array_unique($teamIds)) !== count($teamIds)) {
+
+            throw new DomainException(
+                'รอบการแข่งขันนี้มีทีมซ้ำจากข้อมูลเดิม',
+                409
+            );
         }
 
         return array_map(

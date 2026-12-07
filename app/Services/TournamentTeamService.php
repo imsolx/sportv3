@@ -199,14 +199,18 @@ final class TournamentTeamService
             return 'บันทึกข้อมูลทีมหลักสำเร็จ';
         }
 
-        // จัดการทีมที่เข้าร่วมกีฬา
+
+        // จัดการการเข้าร่วมรายการแข่งขัน
+
         if (!in_array($action, [
             'add_entry',
-            'update_entry',
-            'rename_entry',
             'set_entry_status',
         ], true)) {
-            throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
+
+            throw new DomainException(
+                'คำสั่งไม่ถูกต้อง',
+                422
+            );
         }
 
         $sportId = $this->id($sid);
@@ -215,31 +219,25 @@ final class TournamentTeamService
 
         if ($action === 'add_entry') {
 
-            $input['entry_code'] = 'A';
-            $input['display_name'] = '';
-            $input['seed_no'] = '';
+            $data = [
+                'team_id' => $this->id(
+                    $input['team_id'] ?? null
+                ),
 
-            $data['team_id'] = $this->id(
-                $input['team_id'] ?? null
-            );
+                'entry_code' => 'A',
+                'display_name' => null,
+                'seed_no' => null,
+            ];
         } else {
 
             $data['entry_id'] = $this->id(
                 $input['entry_id'] ?? null
             );
 
-            $data['expected_updated_at'] = $this->version(
-                $input['expected_updated_at'] ?? null
-            );
-        }
-
-        if ($action === 'rename_entry') {
-
-            $data['display_name'] = $this->text(
-                $input['display_name'] ?? '',
-                160
-            );
-        } elseif ($action === 'set_entry_status') {
+            $data['expected_updated_at'] =
+                $this->version(
+                    $input['expected_updated_at'] ?? null
+                );
 
             $status = $input['status'] ?? null;
 
@@ -249,38 +247,17 @@ final class TournamentTeamService
                 'WITHDRAWN',
                 'DISQUALIFIED',
             ], true)) {
-                throw new DomainException('สถานะไม่ถูกต้อง', 422);
-            }
 
-            $data['status'] = $status;
-        } else {
-
-            $seed = $input['seed_no'] ?? '';
-
-            if (
-                !is_string($seed)
-                || (
-                    $seed !== ''
-                    && !preg_match('/\A[1-9][0-9]{0,5}\z/', $seed)
-                )
-            ) {
                 throw new DomainException(
-                    'หมายเลขทีมวางไม่ถูกต้อง',
+                    'สถานะไม่ถูกต้อง',
                     422
                 );
             }
 
-            $data += [
-                'entry_code' => $this->code(
-                    $input['entry_code'] ?? null
-                ),
-                'display_name' => $this->text(
-                    $input['display_name'] ?? '',
-                    160
-                ),
-                'seed_no' => $seed === '' ? null : (int) $seed,
-            ];
+            $data['status'] = $status;
         }
+
+
 
         $this->teams->writeEntry(
             $tid,
