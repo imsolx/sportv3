@@ -19,6 +19,7 @@
     const teams = [...form.querySelectorAll("[data-team-option]")];
 
     const teamNames = new Map(teams.map((team) => [team.value, team.dataset.teamName]));
+    const uniqueTeamCount = new Set(teams.map((team) => team.dataset.teamId)).size;
 
     const nameInput = find('[name="name"]');
     const countLabel = find("[data-team-count]");
@@ -49,7 +50,8 @@
     let signature = "";
     let submitting = false;
 
-    const selectedIds = () => teams.filter((team) => team.checked).map((team) => team.value);
+    const selectedTeams = () => teams.filter((team) => team.checked);
+    const selectedIds = () => selectedTeams().map((team) => team.value);
 
     const mode = () => find('[name="mode"]:checked').value;
 
@@ -115,14 +117,16 @@
     // ==========================================
 
     function updateTeams() {
-        const count = selectedIds().length;
+        const selectedTeamIds = new Set(selectedTeams().map((team) => team.dataset.teamId));
+        const count = selectedTeamIds.size;
 
         countLabel.textContent = `เลือกแล้ว ${count} ทีม`;
 
-        selectTeams.textContent = count === teams.length ? "ล้างที่เลือก" : "เลือกทั้งหมด";
+        selectTeams.textContent = count === uniqueTeamCount ? "ล้างที่เลือก" : "เลือกทั้งหมด";
 
         teams.forEach((team) => {
-            team.disabled = count >= MAX_TEAMS && !team.checked;
+            team.disabled = !team.checked
+                && (count >= MAX_TEAMS || selectedTeamIds.has(team.dataset.teamId));
         });
     }
 
@@ -136,13 +140,17 @@
     selectTeams.addEventListener("click", () => {
         showError();
 
-        if (selectedIds().length === teams.length) {
+        if (selectedIds().length === uniqueTeamCount) {
             teams.forEach((team) => {
                 team.checked = false;
             });
-        } else if (teams.length <= MAX_TEAMS) {
+        } else if (uniqueTeamCount <= MAX_TEAMS) {
+            const selectedTeamIds = new Set(selectedTeams().map((team) => team.dataset.teamId));
             teams.forEach((team) => {
-                team.checked = true;
+                if (!selectedTeamIds.has(team.dataset.teamId)) {
+                    team.checked = true;
+                    selectedTeamIds.add(team.dataset.teamId);
+                }
             });
         } else {
             showError("กรุณาเลือกทีมไม่เกิน 32 ทีมต่อรอบ");
@@ -354,6 +362,11 @@
     // ==========================================
 
     function validatePlan() {
+        const selected = selectedTeams();
+        if (new Set(selected.map((team) => team.dataset.teamId)).size !== selected.length) {
+            showError("เลือกได้เพียงหนึ่งรายการต่อทีม");
+            return false;
+        }
         const ids = selectedIds();
         const assigned = plan.flat();
 

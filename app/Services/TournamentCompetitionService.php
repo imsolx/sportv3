@@ -108,6 +108,20 @@ final class TournamentCompetitionService
         $uid = (string) $context['user']['user_id'];
         $action = $input['action'] ?? null;
 
+        if ($action === 'rename_stage' || $action === 'delete_stage') {
+            $stageId = $this->id($input['stage_id'] ?? null);
+            $expectedName = $input['expected_name'] ?? null;
+            if (!is_string($expectedName) || preg_match('/\A[0-9a-f]{64}\z/', $expectedName) !== 1) {
+                throw new DomainException('กรุณาโหลดรอบการแข่งขันใหม่ก่อนบันทึก', 422);
+            }
+            $newName = $action === 'rename_stage'
+                ? $this->stageName($input['name'] ?? null)
+                : null;
+            $this->competition->manageStage($tid, $sid, $uid, $stageId, $expectedName, $newName);
+
+            return $newName === null ? 'ลบรอบการแข่งขันสำเร็จ' : 'แก้ไขชื่อรอบการแข่งขันสำเร็จ';
+        }
+
         if ($action === 'create_competition_plan') {
 
             return $this->createCompetitionPlan(
@@ -352,6 +366,15 @@ final class TournamentCompetitionService
     }
 
 
+
+    private function stageName(mixed $value): string
+    {
+        if (!is_string($value) || preg_match('//u', $value) !== 1
+            || trim($value) === '' || mb_strlen(trim($value), 'UTF-8') > 160) {
+            throw new DomainException('กรุณาระบุชื่อรอบการแข่งขันไม่เกิน 160 ตัวอักษร', 422);
+        }
+        return trim($value);
+    }
 
     private function id(mixed $value): string
     {

@@ -14,7 +14,7 @@ if (!defined('BASE_PATH')) {
 
 $canEdit = $data['can_edit'];
 $canCreate = $canEdit
-    && count($data['entries']) >= 2
+    && count(array_unique(array_column($data['entries'], 'team_id'))) >= 2
     && $data['rule'] !== null;
 
 $csrf = $canEdit ? csrf_token() : '';
@@ -44,10 +44,9 @@ $getEntryName = static function (
 
     $name = (string) ($entry['team_name'] ?? '');
 
-    // แยกแยะทีมย่อยจากข้อมูลรุ่นเดิมเท่านั้น
-    if ((int) ($entry['team_entry_count'] ?? 0) > 1) {
-
-        $name .= ' ' . $entry['entry_code'];
+    $code = $entry['entry_code'] ?? 'A';
+    if ((int) ($entry['team_entry_count'] ?? 0) > 1 || $code !== 'A') {
+        $name .= ' (ข้อมูลเดิม ' . $code . ')';
     }
 
     return $name;
@@ -354,6 +353,16 @@ foreach ($data['matches'] as $row) {
 
             </summary>
 
+            <?php if ($canEdit): ?>
+                <div class="flex justify-end border-t border-border px-4 py-2">
+                    <button type="button" data-dialog-open aria-haspopup="dialog"
+                        aria-controls="stage-manage-<?= e($stageId) ?>"
+                        aria-label="<?= e('จัดการรอบ ' . $stage['name']) ?>"
+                        class="inline-flex h-10 w-10 items-center justify-center rounded-control hover:bg-nav-hover">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                </div>
+            <?php endif; ?>
 
             <!-- ==================================
          Group Stage Setup
@@ -589,19 +598,10 @@ foreach ($data['matches'] as $row) {
 
                         <thead class="bg-background text-muted">
 
-                            <?php if ($drawGroups !== []): ?>
-
-                                <th scope="col" class="p-3">
-                                    กลุ่ม
-                                </th>
-
-                            <?php endif; ?>
-
-                            <th scope="col" class="p-3">
-                                รอบ
-                            </th>
-
                             <tr>
+                                <?php if ($drawGroups !== []): ?>
+                                    <th scope="col" class="p-3">กลุ่ม</th>
+                                <?php endif; ?>
                                 <th scope="col" class="p-3">
                                     รอบ
                                 </th>
@@ -720,6 +720,73 @@ if ($canCreate) {
         . '/app/Views/components/dialog.php';
 }
 if ($canEdit):
+
+    foreach ($data['stages'] as $stage) {
+        $stageId = (string) $stage['stage_id'];
+        $stageName = $stage['name'];
+        $stageFields = static function (string $action) use ($stageId, $stageName, $csrf): void {
+            ?>
+            <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+            <input type="hidden" name="action" value="<?= e($action) ?>">
+            <input type="hidden" name="stage_id" value="<?= e($stageId) ?>">
+            <input type="hidden" name="expected_name" value="<?= e(hash('sha256', $stageName)) ?>">
+            <?php
+        };
+        $dialog = [
+            'id' => 'stage-manage-' . $stageId,
+            'title' => 'จัดการรอบการแข่งขัน',
+            'description' => $stageName,
+            'size' => 'sm',
+            'render' => static function () use ($stageId, $stageName, $stageFields, $formUrl): void {
+                ?>
+                <div class="space-y-2">
+                    <button type="button" data-dialog-open aria-haspopup="dialog"
+                        aria-controls="stage-rename-<?= e($stageId) ?>"
+                        class="min-h-control w-full rounded-control px-3 py-2 text-left text-menu hover:bg-nav-hover">
+                        แก้ชื่อรอบการแข่งขัน
+                    </button>
+                    <form action="<?= e($formUrl) ?>" method="post"
+                        data-confirm-title="ลบรอบการแข่งขัน"
+                        data-confirm-message="<?= e('ลบรอบ ' . $stageName . ' หรือไม่?') ?>"
+                        data-confirm-detail="ลบได้เฉพาะรอบฉบับร่างที่ไม่มีผล ตารางแข่ง เจ้าหน้าที่ หรือความสัมพันธ์กับแมตช์อื่น"
+                        data-confirm-label="ลบรอบ" data-confirm-tone="danger">
+                        <?php $stageFields('delete_stage'); ?>
+                        <button type="submit"
+                            class="min-h-control w-full rounded-control px-3 py-2 text-left text-menu text-danger hover:bg-danger-soft">
+                            ลบรอบการแข่งขัน
+                        </button>
+                    </form>
+                </div>
+                <?php
+            },
+        ];
+        require BASE_PATH . '/app/Views/components/dialog.php';
+
+        $dialog = [
+            'id' => 'stage-rename-' . $stageId,
+            'title' => 'แก้ชื่อรอบการแข่งขัน',
+            'size' => 'sm',
+            'show_close' => false,
+            'backdrop_close' => false,
+            'render' => static function () use ($stageName, $stageFields, $formUrl, $input, $secondary, $primary): void {
+                ?>
+                <form action="<?= e($formUrl) ?>" method="post" class="space-y-4">
+                    <?php $stageFields('rename_stage'); ?>
+                    <label class="grid gap-2 text-menu">
+                        ชื่อรอบการแข่งขัน
+                        <input name="name" value="<?= e($stageName) ?>" maxlength="160" required autofocus
+                            class="<?= e($input) ?>">
+                    </label>
+                    <div class="flex flex-wrap justify-end gap-2">
+                        <button type="button" data-dialog-close class="<?= e($secondary) ?>">ยกเลิก</button>
+                        <button type="submit" class="<?= e($primary) ?>">บันทึกชื่อรอบ</button>
+                    </div>
+                </form>
+                <?php
+            },
+        ];
+        require BASE_PATH . '/app/Views/components/dialog.php';
+    }
 
     require BASE_PATH . '/app/Views/components/confirm-dialog.php';
 

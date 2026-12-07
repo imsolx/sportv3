@@ -223,10 +223,6 @@ final class TournamentTeamService
                 'team_id' => $this->id(
                     $input['team_id'] ?? null
                 ),
-
-                'entry_code' => 'A',
-                'display_name' => null,
-                'seed_no' => null,
             ];
         } else {
 
@@ -281,14 +277,12 @@ final class TournamentTeamService
 
         $payload = $input['entries_json'] ?? null;
         $count = $input['entry_count'] ?? null;
-        $confirm = $input['confirm_new'] ?? '0';
 
         if (
             !is_string($payload)
             || strlen($payload) > 65536
             || !is_string($count)
             || !preg_match('/\A[1-9][0-9]{0,2}\z/', $count)
-            || !in_array($confirm, ['0', '1'], true)
         ) {
             throw new DomainException(
                 'ข้อมูลการจัดทีมไม่ถูกต้อง',
@@ -345,8 +339,6 @@ final class TournamentTeamService
                 $entry['team_id'] ?? null
             );
 
-            $code = 'A';
-
             $key = "$sportId:$teamId";
 
             if (isset($seen[$key])) {
@@ -361,7 +353,6 @@ final class TournamentTeamService
             $rows[] = [
                 'tournament_sport_id' => $sportId,
                 'team_id' => $teamId,
-                'entry_code' => $code,
             ];
         }
 
@@ -369,8 +360,7 @@ final class TournamentTeamService
             $tid,
             $sid,
             $uid,
-            $rows,
-            true
+            $rows
         );
 
         return 'เพิ่มทีมเข้าร่วมกีฬาเรียบร้อย '

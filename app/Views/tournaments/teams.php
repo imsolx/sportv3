@@ -314,7 +314,7 @@ foreach ($data['entries'] as $entry) {
         ($entryCounts[$teamId] ?? 0) + 1;
 }
 
-$defaultEntryName = static function (
+$getEntryName = static function (
     array $entry
 ) use ($entryCounts): string {
 
@@ -322,21 +322,13 @@ $defaultEntryName = static function (
 
     $name = $entry['team_name'];
 
-    // แสดงรหัสต่อท้ายเฉพาะเมื่อมีหลายทีมย่อย
-    if (($entryCounts[$teamId] ?? 0) > 1) {
-
-        $name .= ' ' . $entry['entry_code'];
+    if (($entryCounts[$teamId] ?? 0) > 1 || $entry['entry_code'] !== 'A') {
+        $name .= ' (ข้อมูลเดิม ' . $entry['entry_code'] . ')';
     }
 
     return $name;
 };
 
-$getEntryName = static function (
-    array $entry
-) use ($defaultEntryName): string {
-
-    return $defaultEntryName($entry);
-};
 ?>
 
 <section class="min-w-0 space-y-4">
@@ -379,9 +371,9 @@ $getEntryName = static function (
     <?php
 
     $tabs = [
-        'master' => ['ทีมหลัก', 'fa-users'],
+        'master' => ['รายชื่อทีม', 'fa-users'],
         'matrix' => ['จัดทีมเข้ากีฬา', 'fa-table-cells'],
-        'entries' => ['ทีมแยกตามกีฬา', 'fa-list'],
+        'entries' => ['ทีมที่เข้าร่วม', 'fa-list'],
     ];
 
     ?>

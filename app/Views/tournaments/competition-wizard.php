@@ -194,6 +194,7 @@ $steps = [
 
                         <input type="checkbox"
                             data-team-option
+                            data-team-id="<?= e((string) $entry['team_id']) ?>"
                             data-team-name="<?= e($getEntryName($entry)) ?>"
                             value="<?= e((string) $entry['entry_id']) ?>"
                             class="h-5 w-5 shrink-0 accent-primary">

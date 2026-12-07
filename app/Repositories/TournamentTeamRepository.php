@@ -488,6 +488,9 @@ final class TournamentTeamRepository
         string $action,
         array $input
     ): void {
+        if ($action !== 'add_entry' && $action !== 'set_entry_status') {
+            throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
+        }
 
         $this->transaction(
             function () use ($tid, $sid, $uid, $action, $input): void {
@@ -614,7 +617,6 @@ final class TournamentTeamRepository
 
 
                 if ($action === 'set_entry_status') {
-
                     $target = $input['status'];
 
                     $transitions = [
@@ -666,8 +668,8 @@ final class TournamentTeamRepository
            AND tournament_sport_id = ?
            AND team_id = ?
            AND entry_id <> ?
-           AND status IN ('REGISTERED', 'CONFIRMED')
-         LIMIT 1 FOR UPDATE",
+         " . ($entry['status'] === 'WITHDRAWN' ? '' : "AND status IN ('REGISTERED', 'CONFIRMED')")
+             . ' LIMIT 1 FOR UPDATE',
                             [
                                 $tid,
                                 $sid,
@@ -740,8 +742,7 @@ final class TournamentTeamRepository
         string $tid,
         string $anchorSid,
         string $uid,
-        array $rows,
-        bool $confirm
+        array $rows
     ): int {
 
         if (count($rows) < 1 || count($rows) > 200) {
@@ -756,8 +757,7 @@ final class TournamentTeamRepository
                 $tid,
                 $anchorSid,
                 $uid,
-                $rows,
-                $confirm
+                $rows
             ): int {
 
                 $actor = $this->guard($tid, $uid);
@@ -945,34 +945,6 @@ final class TournamentTeamRepository
 
             throw new DomainException(
                 'ทีมนี้มีรายการเข้าร่วมการแข่งขันอยู่แล้ว',
-                409
-            );
-        }
-    }
-
-    private function assertEntryCode(
-        string $tid,
-        string $sid,
-        string $teamId,
-        string $code,
-        string $exclude = '0'
-    ): void {
-
-        $exists = $this->query(
-            "SELECT entry_id
-             FROM team_sport_entries
-             WHERE tournament_id = ?
-               AND tournament_sport_id = ?
-               AND team_id = ?
-               AND entry_code = ?
-               AND entry_id <> ?
-             LIMIT 1 FOR UPDATE",
-            [$tid, $sid, $teamId, $code, $exclude]
-        )->fetchColumn();
-
-        if ($exists !== false) {
-            throw new DomainException(
-                'ทีมนี้มีรหัสทีมย่อยดังกล่าวอยู่แล้ว',
                 409
             );
         }

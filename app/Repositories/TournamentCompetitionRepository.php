@@ -6,6 +6,7 @@ namespace App\Repositories;
 
 use PDO;
 use DomainException;
+use PDOException;
 use Throwable;
 
 /**
@@ -264,8 +265,11 @@ final class TournamentCompetitionRepository
                             m.round_no, m.match_code,
                             m.status, m.rule_id,
                             p.slot_no, e.entry_code,
-                            e.display_name,
-                            t.name AS team_name
+                            t.name AS team_name,
+                            (SELECT COUNT(*) FROM team_sport_entries x
+                             WHERE x.tournament_id = e.tournament_id
+                               AND x.tournament_sport_id = e.tournament_sport_id
+                               AND x.team_id = e.team_id) AS team_entry_count
                      FROM matches m
                      LEFT JOIN match_participants p
                        ON p.tournament_id = m.tournament_id
@@ -295,8 +299,11 @@ final class TournamentCompetitionRepository
         g.name AS group_name,
         e.entry_id,
         e.entry_code,
-        e.display_name,
-        t.name AS team_name
+        t.name AS team_name,
+        (SELECT COUNT(*) FROM team_sport_entries x
+         WHERE x.tournament_id = e.tournament_id
+           AND x.tournament_sport_id = e.tournament_sport_id
+           AND x.team_id = e.team_id) AS team_entry_count
      FROM competition_groups g
      LEFT JOIN group_entries ge
        ON ge.tournament_id = g.tournament_id
@@ -662,11 +669,118 @@ final class TournamentCompetitionRepository
 
 
 
-    private function lockRoundRobinStage(
+    public function manageStage(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $stageId,
+        string $expectedName,
+        ?string $newName
+    ): void {
+        try {
+            $this->transaction(function () use ($tid, $sid, $uid, $stageId, $expectedName, $newName): void {
+                $actor = $this->guard($tid, $uid);
+                $this->sport($tid, $sid, $actor, true);
+                $stage = $this->lockStage($tid, $sid, $stageId);
+                if (hash('sha256', $stage['name']) !== $expectedName) {
+                    throw new DomainException('ชื่อรอบเปลี่ยนแปลงแล้ว กรุณาโหลดหน้าใหม่', 409);
+                }
+
+                $context = [$tid, $sid, $stageId];
+                if ($newName === null) {
+                    $removed = $this->deleteDraftStage($context);
+                    $this->audit($tid, $uid, 'tournament.stage.deleted', 'competition_stages', $stageId, [
+                        'deleted' => true,
+                        'stage' => $stage,
+                        'removed_rows' => $removed,
+                    ]);
+                    return;
+                }
+
+                if ($newName === $stage['name']) {
+                    return;
+                }
+                $exists = $this->query(
+                    'SELECT stage_id FROM competition_stages
+                     WHERE tournament_id = ? AND tournament_sport_id = ?
+                       AND stage_id <> ? AND name = ? LIMIT 1 FOR UPDATE',
+                    [...$context, $newName]
+                )->fetchColumn();
+                if ($exists !== false) {
+                    throw new DomainException('ชื่อรอบซ้ำ', 409);
+                }
+                $this->query(
+                    'UPDATE competition_stages SET name = ?
+                     WHERE tournament_id = ? AND tournament_sport_id = ? AND stage_id = ?',
+                    [$newName, ...$context]
+                );
+                $this->audit($tid, $uid, 'tournament.stage.renamed', 'competition_stages', $stageId, [
+                    'tournament_sport_id' => $sid,
+                    'previous_name' => $stage['name'],
+                    'name' => $newName,
+                ]);
+            });
+        } catch (PDOException $e) {
+            if ($newName === null && (in_array((int) ($e->errorInfo[1] ?? 0), [1217, 1451], true)
+                || ($e->errorInfo[0] ?? null) === '45000')) {
+                throw new DomainException('ลบรอบไม่ได้ เพราะมีข้อมูลอ้างอิงหรือกฎฐานข้อมูลป้องกันไว้', 409, $e);
+            }
+            throw $e;
+        }
+    }
+
+    private function deleteDraftStage(array $context): array
+    {
+        $scope = 'tournament_id = ? AND tournament_sport_id = ? AND stage_id = ?';
+        $matches = $this->query(
+            "SELECT match_id, status, purpose, starts_at, ends_at, venue_id
+             FROM matches WHERE $scope FOR UPDATE",
+            $context
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        // ล็อกแมตช์ก่อนตรวจ FK เพื่อให้การเพิ่มข้อมูลอ้างอิงพร้อมกันต้องรอ
+        foreach ($matches as $match) {
+            if ($match['status'] !== 'DRAFT' || $match['purpose'] !== 'COMPETITION'
+                || $match['starts_at'] !== null || $match['ends_at'] !== null
+                || $match['venue_id'] !== null) {
+                throw new DomainException('ลบรอบไม่ได้ เพราะมีแมตช์ที่จัดตารางแล้วหรือไม่ใช่ฉบับร่าง', 409);
+            }
+        }
+
+        $references = [
+            ['match_results', 'd.match_id = m.match_id', 'มีผลหรือประวัติผลการแข่งขัน'],
+            ['match_officials', 'd.match_id = m.match_id', 'มีการมอบหมายเจ้าหน้าที่'],
+            ['match_dependencies', '(d.source_match_id = m.match_id OR d.target_match_id = m.match_id)', 'มีความสัมพันธ์กับแมตช์อื่น'],
+        ];
+        if ($matches !== []) {
+            foreach ($references as [$table, $join, $reason]) {
+                $exists = $this->query(
+                    "SELECT 1 FROM matches m JOIN $table d
+                       ON d.tournament_id = m.tournament_id
+                      AND d.tournament_sport_id = m.tournament_sport_id AND $join
+                     WHERE m.tournament_id = ? AND m.tournament_sport_id = ? AND m.stage_id = ?
+                     LIMIT 1 FOR UPDATE",
+                    $context
+                )->fetchColumn();
+                if ($exists !== false) {
+                    throw new DomainException('ลบรอบไม่ได้ เพราะ' . $reason, 409);
+                }
+            }
+        }
+
+        // ผู้เข้าร่วมแมตช์ต้องลบก่อนแมตช์และสมาชิกกลุ่มตามลำดับ FK และ Trigger
+        $removed = [];
+        foreach (['match_participants', 'matches', 'group_entries', 'competition_groups', 'stage_entries', 'competition_stages'] as $table) {
+            $removed[$table] = $this->query("DELETE FROM $table WHERE $scope", $context)->rowCount();
+        }
+        return $removed;
+    }
+
+    private function lockStage(
         string $tid,
         string $sid,
         string $stageId
-    ): void {
+    ): array {
 
         $stage = $this->query(
             "SELECT *
@@ -685,6 +799,12 @@ final class TournamentCompetitionRepository
             );
         }
 
+        return $stage;
+    }
+
+    private function lockRoundRobinStage(string $tid, string $sid, string $stageId): void
+    {
+        $stage = $this->lockStage($tid, $sid, $stageId);
         if ($stage['format'] !== 'ROUND_ROBIN') {
             throw new DomainException(
                 'รอบนี้ไม่ใช่การแข่งขันแบบพบกันหมด',
