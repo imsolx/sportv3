@@ -253,7 +253,7 @@ final class TournamentCompetitionRepository
                 )->fetch() ?: null;
 
                 $matches = $this->query(
-                    "SELECT m.match_id, m.stage_id,
+                    "SELECT m.match_id, m.stage_id, m.group_id,
                             m.round_no, m.match_code,
                             m.status, m.rule_id,
                             p.slot_no, e.entry_code,
@@ -275,13 +275,42 @@ final class TournamentCompetitionRepository
                        AND t.team_id = e.team_id
                      WHERE m.tournament_id = ?
                        AND m.tournament_sport_id = ?
-                     ORDER BY m.stage_id, m.round_no,
-                              m.match_id, p.slot_no",
+                     ORDER BY m.stage_id, m.group_id,
+                            m.round_no, m.match_id, p.slot_no",
                     $context
                 )->fetchAll();
             }
 
+            $groups = $selected === null ? [] : $this->query(
+                "SELECT
+        g.group_id,
+        g.stage_id,
+        g.name AS group_name,
+        e.entry_id,
+        e.entry_code,
+        e.display_name,
+        t.name AS team_name
+     FROM competition_groups g
+     LEFT JOIN group_entries ge
+       ON ge.tournament_id = g.tournament_id
+       AND ge.tournament_sport_id = g.tournament_sport_id
+       AND ge.stage_id = g.stage_id
+       AND ge.group_id = g.group_id
+     LEFT JOIN team_sport_entries e
+       ON e.tournament_id = ge.tournament_id
+       AND e.tournament_sport_id = ge.tournament_sport_id
+       AND e.entry_id = ge.entry_id
+     LEFT JOIN teams t
+       ON t.tournament_id = e.tournament_id
+       AND t.team_id = e.team_id
+     WHERE g.tournament_id = ?
+       AND g.tournament_sport_id = ?
+     ORDER BY g.stage_id, g.name, t.name, e.entry_code",
+                [$tid, $selected]
+            )->fetchAll(PDO::FETCH_ASSOC);
+
             return [
+                'groups' => $groups,
                 'sports' => $sports,
                 'selected_sport_id' => $selected,
                 'sport' => $sport,
@@ -409,6 +438,290 @@ final class TournamentCompetitionRepository
 
     // 3. สร้างคู่แข่งขัน Round Robin แบบพบกันหมดหนึ่งครั้ง
 
+
+    // ==========================================
+    // 3.1 ตรวจสอบรอบ Round Robin
+    // ==========================================
+
+    private function lockRoundRobinStage(
+        string $tid,
+        string $sid,
+        string $stageId
+    ): void {
+
+        $stage = $this->query(
+            "SELECT *
+             FROM competition_stages
+             WHERE tournament_id = ?
+               AND tournament_sport_id = ?
+               AND stage_id = ?
+             FOR UPDATE",
+            [$tid, $sid, $stageId]
+        )->fetch(PDO::FETCH_ASSOC);
+
+        if (!$stage) {
+            throw new DomainException(
+                'ไม่พบรอบการแข่งขัน',
+                404
+            );
+        }
+
+        if ($stage['format'] !== 'ROUND_ROBIN') {
+            throw new DomainException(
+                'รอบนี้ไม่ใช่การแข่งขันแบบพบกันหมด',
+                422
+            );
+        }
+
+        $exists = $this->query(
+            "SELECT match_id
+             FROM matches
+             WHERE tournament_id = ?
+               AND tournament_sport_id = ?
+               AND stage_id = ?
+             LIMIT 1 FOR UPDATE",
+            [$tid, $sid, $stageId]
+        )->fetchColumn();
+
+        if ($exists !== false) {
+            throw new DomainException(
+                'รอบนี้ถูกสร้างคู่แข่งขันแล้ว',
+                409
+            );
+        }
+    }
+
+
+    // ==========================================
+    // 3.2 อ่านทีมที่พร้อมแข่งขัน
+    // ==========================================
+
+    private function lockStageTeams(
+        string $tid,
+        string $sid,
+        string $stageId
+    ): array {
+
+        $teams = $this->query(
+            "SELECT
+                e.entry_id,
+                e.status,
+                e.seed_no,
+                t.is_active
+             FROM stage_entries se
+             JOIN team_sport_entries e
+               ON e.tournament_id = se.tournament_id
+               AND e.tournament_sport_id =
+                   se.tournament_sport_id
+               AND e.entry_id = se.entry_id
+             JOIN teams t
+               ON t.tournament_id = e.tournament_id
+               AND t.team_id = e.team_id
+             WHERE se.tournament_id = ?
+               AND se.tournament_sport_id = ?
+               AND se.stage_id = ?
+             ORDER BY e.seed_no IS NULL,
+                      e.seed_no,
+                      e.entry_id
+             FOR UPDATE",
+            [$tid, $sid, $stageId]
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        if (
+            count($teams) < 2
+            || count($teams) > 32
+        ) {
+            throw new DomainException(
+                'Round Robin รองรับ 2–32 ทีมต่อรอบ',
+                422
+            );
+        }
+
+        foreach ($teams as $team) {
+
+            if (
+                $team['status'] !== 'CONFIRMED'
+                || (int) $team['is_active'] !== 1
+            ) {
+                throw new DomainException(
+                    'พบทีมที่ไม่พร้อมแข่งขัน',
+                    409
+                );
+            }
+        }
+
+        return array_map(
+            'strval',
+            array_column($teams, 'entry_id')
+        );
+    }
+
+
+    // ==========================================
+    // 3.3 สุ่มจับฉลากแบ่งกลุ่ม
+    // ==========================================
+
+    public function drawGroups(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $stageId,
+        int $groupCount
+    ): int {
+
+        return $this->transaction(function () use (
+            $tid,
+            $sid,
+            $uid,
+            $stageId,
+            $groupCount
+        ): int {
+
+            $actor = $this->guard($tid, $uid);
+
+            $this->sport(
+                $tid,
+                $sid,
+                $actor,
+                true
+            );
+
+            $this->lockRoundRobinStage(
+                $tid,
+                $sid,
+                $stageId
+            );
+
+            $teams = $this->lockStageTeams(
+                $tid,
+                $sid,
+                $stageId
+            );
+
+            if (
+                $groupCount < 2
+                || $groupCount > intdiv(count($teams), 2)
+                || $groupCount > 16
+            ) {
+                throw new DomainException(
+                    'แต่ละกลุ่มต้องมีอย่างน้อย 2 ทีม',
+                    422
+                );
+            }
+
+            // ห้ามจับฉลากซ้ำเมื่อมีการแบ่งกลุ่มแล้ว
+
+            $exists = $this->query(
+                "SELECT group_id
+                 FROM competition_groups
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND stage_id = ?
+                 LIMIT 1 FOR UPDATE",
+                [$tid, $sid, $stageId]
+            )->fetchColumn();
+
+            if ($exists !== false) {
+                throw new DomainException(
+                    'รอบนี้แบ่งกลุ่มเรียบร้อยแล้ว',
+                    409
+                );
+            }
+
+            // Fisher-Yates Shuffle
+            // สุ่มลำดับทีมก่อนกระจายเข้ากลุ่ม
+
+            for ($i = count($teams) - 1; $i > 0; $i--) {
+
+                $j = random_int(0, $i);
+
+                [$teams[$i], $teams[$j]] =
+                    [$teams[$j], $teams[$i]];
+            }
+
+            $groups = [];
+
+            for ($i = 0; $i < $groupCount; $i++) {
+
+                $name = 'กลุ่ม ' . chr(65 + $i);
+
+                $this->query(
+                    "INSERT INTO competition_groups (
+                        tournament_id,
+                        tournament_sport_id,
+                        stage_id,
+                        name
+                     ) VALUES (?, ?, ?, ?)",
+                    [
+                        $tid,
+                        $sid,
+                        $stageId,
+                        $name,
+                    ]
+                );
+
+                $groups[] = [
+                    'group_id' => (string)
+                    $this->pdo->lastInsertId(),
+
+                    'name' => $name,
+                    'entries' => [],
+                ];
+            }
+
+            // กระจายทีมวนไปแต่ละกลุ่ม
+            // จำนวนทีมระหว่างกลุ่มต่างกันไม่เกิน 1
+
+            foreach ($teams as $index => $entryId) {
+
+                $groupIndex = $index % $groupCount;
+
+                $groupId =
+                    $groups[$groupIndex]['group_id'];
+
+                $this->query(
+                    "INSERT INTO group_entries (
+                        tournament_id,
+                        tournament_sport_id,
+                        stage_id,
+                        group_id,
+                        entry_id
+                     ) VALUES (?, ?, ?, ?, ?)",
+                    [
+                        $tid,
+                        $sid,
+                        $stageId,
+                        $groupId,
+                        $entryId,
+                    ]
+                );
+
+                $groups[$groupIndex]['entries'][] =
+                    $entryId;
+            }
+
+            $this->audit(
+                $tid,
+                $uid,
+                'tournament.stage.groups.drawn',
+                'competition_stages',
+                $stageId,
+                [
+                    'tournament_sport_id' => $sid,
+                    'method' => 'RANDOM_BALANCED',
+                    'groups' => $groups,
+                ]
+            );
+
+            return $groupCount;
+        });
+    }
+
+
+    // ==========================================
+    // 3.4 สร้างคู่แข่งขันภายในรอบหรือกลุ่ม
+    // ==========================================
+
     public function generateRoundRobin(
         string $tid,
         string $sid,
@@ -424,53 +737,29 @@ final class TournamentCompetitionRepository
         ): int {
 
             $actor = $this->guard($tid, $uid);
-            $this->sport($tid, $sid, $actor, true);
 
-            $context = [$tid, $sid, $stageId];
+            $this->sport(
+                $tid,
+                $sid,
+                $actor,
+                true
+            );
 
-            $stage = $this->query(
-                "SELECT * FROM competition_stages
-                 WHERE tournament_id = ?
-                   AND tournament_sport_id = ?
-                   AND stage_id = ?
-                 FOR UPDATE",
-                $context
-            )->fetch();
+            $this->lockRoundRobinStage(
+                $tid,
+                $sid,
+                $stageId
+            );
 
-            if (!$stage) {
-                throw new DomainException('ไม่พบรอบแข่งขัน', 404);
-            }
-
-            if ($stage['format'] !== 'ROUND_ROBIN') {
-                throw new DomainException(
-                    'รอบนี้ไม่ใช่การแข่งขันแบบพบกันหมด',
-                    422
-                );
-            }
-
-            // ป้องกันการสร้างคู่ซ้ำและการข้ามกลุ่ม
-
-            foreach (['matches', 'competition_groups'] as $table) {
-
-                $exists = $this->query(
-                    "SELECT 1 FROM $table
-                     WHERE tournament_id = ?
-                       AND tournament_sport_id = ?
-                       AND stage_id = ?
-                     LIMIT 1 FOR UPDATE",
-                    $context
-                )->fetchColumn();
-
-                if ($exists !== false) {
-                    throw new DomainException(
-                        'รอบนี้มีแมตช์หรือกลุ่มอยู่แล้ว',
-                        409
-                    );
-                }
-            }
+            $teams = $this->lockStageTeams(
+                $tid,
+                $sid,
+                $stageId
+            );
 
             $ruleId = $this->query(
-                "SELECT rule_id FROM sport_rules
+                "SELECT rule_id
+                 FROM sport_rules
                  WHERE tournament_id = ?
                    AND tournament_sport_id = ?
                  ORDER BY version_no DESC
@@ -485,143 +774,246 @@ final class TournamentCompetitionRepository
                 );
             }
 
-            $teams = $this->query(
-                "SELECT e.entry_id, e.status, t.is_active
-                 FROM stage_entries se
-                 JOIN team_sport_entries e
-                   ON e.tournament_id = se.tournament_id
-                   AND e.tournament_sport_id =
-                       se.tournament_sport_id
-                   AND e.entry_id = se.entry_id
-                 JOIN teams t
-                   ON t.tournament_id = e.tournament_id
-                   AND t.team_id = e.team_id
-                 WHERE se.tournament_id = ?
-                   AND se.tournament_sport_id = ?
-                   AND se.stage_id = ?
-                 ORDER BY e.seed_no IS NULL,
-                          e.seed_no, e.entry_id
+            $groups = $this->query(
+                "SELECT group_id
+                 FROM competition_groups
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND stage_id = ?
+                 ORDER BY name, group_id
                  FOR UPDATE",
-                $context
-            )->fetchAll();
+                [$tid, $sid, $stageId]
+            )->fetchAll(PDO::FETCH_COLUMN);
 
-            if (count($teams) < 2 || count($teams) > 32) {
-                throw new DomainException(
-                    'สร้างคู่พบกันหมดได้ครั้งละ 2–32 ทีม',
-                    422
+            // ไม่มีการแบ่งกลุ่ม: พบกันหมดทั้งรอบ
+
+            if ($groups === []) {
+
+                return $this->createRoundRobinMatches(
+                    $tid,
+                    $sid,
+                    $uid,
+                    $stageId,
+                    (string) $ruleId,
+                    null,
+                    $teams
                 );
             }
 
-            $rotation = [];
+            // มีการแบ่งกลุ่ม: ตรวจสอบสมาชิกทั้งหมด
 
-            foreach ($teams as $team) {
+            $membership = $this->query(
+                "SELECT group_id, entry_id
+                 FROM group_entries
+                 WHERE tournament_id = ?
+                   AND tournament_sport_id = ?
+                   AND stage_id = ?
+                 ORDER BY group_id, entry_id
+                 FOR UPDATE",
+                [$tid, $sid, $stageId]
+            )->fetchAll(PDO::FETCH_ASSOC);
+
+            $groupMap = [];
+            $assigned = [];
+
+            foreach ($groups as $groupId) {
+                $groupMap[(string) $groupId] = [];
+            }
+
+            foreach ($membership as $member) {
+
+                $groupId = (string) $member['group_id'];
+
+                $entryId = (string) $member['entry_id'];
 
                 if (
-                    $team['status'] !== 'CONFIRMED'
-                    || (int) $team['is_active'] !== 1
+                    !isset($groupMap[$groupId])
+                    || !in_array($entryId, $teams, true)
+                    || isset($assigned[$entryId])
                 ) {
                     throw new DomainException(
-                        'พบทีมที่ไม่พร้อมแข่งขัน',
+                        'ข้อมูลสมาชิกกลุ่มไม่ถูกต้อง',
                         409
                     );
                 }
 
-                $rotation[] = (string) $team['entry_id'];
+                $groupMap[$groupId][] = $entryId;
+
+                $assigned[$entryId] = true;
             }
 
-            // จำนวนทีมคี่เพิ่ม BYE เพื่อหมุนรอบ
-            // BYE จะไม่ถูกบันทึกเป็นแมตช์
+            if (count($assigned) !== count($teams)) {
 
-            if (count($rotation) % 2 !== 0) {
-                $rotation[] = null;
+                throw new DomainException(
+                    'ยังมีทีมที่ไม่ได้ถูกจัดเข้ากลุ่ม',
+                    409
+                );
             }
 
-            $size = count($rotation);
+            foreach ($groupMap as $entries) {
+
+                if (count($entries) < 2) {
+
+                    throw new DomainException(
+                        'แต่ละกลุ่มต้องมีอย่างน้อย 2 ทีม',
+                        409
+                    );
+                }
+            }
+
+            // สร้างคู่แยกตามกลุ่ม
+            // ใช้ Transaction เดียวทั้งรอบการแข่งขัน
+
             $created = 0;
 
-            for ($round = 1; $round < $size; $round++) {
+            foreach ($groupMap as $groupId => $entries) {
 
-                for ($i = 0; $i < $size / 2; $i++) {
-
-                    $a = $rotation[$i];
-                    $b = $rotation[$size - 1 - $i];
-
-                    if ($a === null || $b === null) {
-                        continue;
-                    }
-
-                    $code = "RR_{$stageId}_{$round}_"
-                        . ($i + 1);
-
-                    $this->query(
-                        "INSERT INTO matches (
-                            tournament_id,
-                            tournament_sport_id,
-                            stage_id, rule_id,
-                            match_code, round_no, status
-                         ) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT')",
-                        [
-                            $tid,
-                            $sid,
-                            $stageId,
-                            $ruleId,
-                            $code,
-                            $round,
-                        ]
-                    );
-
-                    $matchId = (string)
-                    $this->pdo->lastInsertId();
-
-                    foreach ([$a, $b] as $slot => $entryId) {
-
-                        $this->query(
-                            "INSERT INTO match_participants (
-                                tournament_id,
-                                tournament_sport_id,
-                                stage_id, match_id,
-                                entry_id, slot_no
-                             ) VALUES (?, ?, ?, ?, ?, ?)",
-                            [
-                                $tid,
-                                $sid,
-                                $stageId,
-                                $matchId,
-                                $entryId,
-                                $slot + 1,
-                            ]
-                        );
-                    }
-
-                    $this->audit(
-                        $tid,
-                        $uid,
-                        'tournament.match.created',
-                        'matches',
-                        $matchId,
-                        [
-                            'stage_id' => $stageId,
-                            'tournament_sport_id' => $sid,
-                            'rule_id' => (string) $ruleId,
-                            'round_no' => $round,
-                            'entry_ids' => [$a, $b],
-                            'status' => 'DRAFT',
-                        ]
-                    );
-
-                    $created++;
-                }
-
-                // Circle Method: ตรึงทีมแรกและหมุนทีมอื่น
-
-                $last = array_pop($rotation);
-
-                array_splice($rotation, 1, 0, [$last]);
+                $created += $this->createRoundRobinMatches(
+                    $tid,
+                    $sid,
+                    $uid,
+                    $stageId,
+                    (string) $ruleId,
+                    (string) $groupId,
+                    $entries
+                );
             }
 
             return $created;
         });
     }
+
+
+    // ==========================================
+    // 3.5 Round Robin Generator: Circle Method
+    // ==========================================
+
+    private function createRoundRobinMatches(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $stageId,
+        string $ruleId,
+        ?string $groupId,
+        array $entries
+    ): int {
+
+        $rotation = array_values($entries);
+
+        // BYE สำหรับจำนวนทีมคี่
+
+        if (count($rotation) % 2 !== 0) {
+            $rotation[] = null;
+        }
+
+        $size = count($rotation);
+        $created = 0;
+
+        for ($round = 1; $round < $size; $round++) {
+
+            for ($i = 0; $i < intdiv($size, 2); $i++) {
+
+                $a = $rotation[$i];
+
+                $b = $rotation[$size - 1 - $i];
+
+                if ($a === null || $b === null) {
+                    continue;
+                }
+
+                $code = "RR_{$stageId}";
+
+                if ($groupId !== null) {
+                    $code .= "_G{$groupId}";
+                }
+
+                $code .= "_{$round}_" . ($i + 1);
+
+                $this->query(
+                    "INSERT INTO matches (
+                        tournament_id,
+                        tournament_sport_id,
+                        stage_id,
+                        group_id,
+                        rule_id,
+                        match_code,
+                        round_no,
+                        status
+                     ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?, 'DRAFT'
+                     )",
+                    [
+                        $tid,
+                        $sid,
+                        $stageId,
+                        $groupId,
+                        $ruleId,
+                        $code,
+                        $round,
+                    ]
+                );
+
+                $matchId = (string)
+                $this->pdo->lastInsertId();
+
+                foreach ([$a, $b] as $slot => $entryId) {
+
+                    $this->query(
+                        "INSERT INTO match_participants (
+                            tournament_id,
+                            tournament_sport_id,
+                            stage_id,
+                            match_id,
+                            entry_id,
+                            slot_no
+                         ) VALUES (?, ?, ?, ?, ?, ?)",
+                        [
+                            $tid,
+                            $sid,
+                            $stageId,
+                            $matchId,
+                            $entryId,
+                            $slot + 1,
+                        ]
+                    );
+                }
+
+                $this->audit(
+                    $tid,
+                    $uid,
+                    'tournament.match.created',
+                    'matches',
+                    $matchId,
+                    [
+                        'tournament_sport_id' => $sid,
+                        'stage_id' => $stageId,
+                        'group_id' => $groupId,
+                        'rule_id' => $ruleId,
+                        'round_no' => $round,
+                        'entry_ids' => [$a, $b],
+                        'status' => 'DRAFT',
+                    ]
+                );
+
+                $created++;
+            }
+
+            // ตรึงทีมแรกและหมุนทีมอื่น
+
+            $last = array_pop($rotation);
+
+            array_splice(
+                $rotation,
+                1,
+                0,
+                [$last]
+            );
+        }
+
+        return $created;
+    }
+
+
 
     // 4. Audit Log
 

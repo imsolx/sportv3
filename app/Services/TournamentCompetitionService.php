@@ -166,6 +166,38 @@ final class TournamentCompetitionService
             return 'สร้างรอบการแข่งขันสำเร็จ';
         }
 
+        if ($action === 'draw_groups') {
+
+            $stageId = $this->id(
+                $input['stage_id'] ?? null
+            );
+
+            $groupCount = $input['group_count'] ?? null;
+
+            if (
+                !is_string($groupCount)
+                || !preg_match(
+                    '/\A(?:[2-9]|1[0-6])\z/',
+                    $groupCount
+                )
+            ) {
+                throw new DomainException(
+                    'จำนวนกลุ่มไม่ถูกต้อง',
+                    422
+                );
+            }
+
+            $count = $this->competition->drawGroups(
+                $tid,
+                $sid,
+                $uid,
+                $stageId,
+                (int) $groupCount
+            );
+
+            return "จับฉลากแบ่ง $count กลุ่มสำเร็จ";
+        }
+
         if ($action === 'generate_round_robin') {
 
             $count = $this->competition->generateRoundRobin(

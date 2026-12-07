@@ -31,6 +31,35 @@ foreach ($data['sports'] as $sport) {
 
 // จัดกลุ่มแมตช์ตาม Stage และ Round
 
+// จัดกลุ่มข้อมูลสำหรับแสดงผล
+
+$stageGroups = [];
+
+foreach ($data['groups'] as $row) {
+
+    $stageId = (string) $row['stage_id'];
+    $groupId = (string) $row['group_id'];
+
+    if (!isset($stageGroups[$stageId][$groupId])) {
+
+        $stageGroups[$stageId][$groupId] = [
+            'name' => $row['group_name'],
+            'teams' => [],
+        ];
+    }
+
+    if ($row['entry_id'] !== null) {
+
+        $stageGroups[$stageId][$groupId]['teams'][] =
+            $row['display_name']
+            ?? (
+                $row['team_name']
+                . ' '
+                . $row['entry_code']
+            );
+    }
+}
+
 $stageMatches = [];
 
 foreach ($data['matches'] as $row) {
@@ -275,6 +304,12 @@ foreach ($data['matches'] as $row) {
 
         $stageId = (string) $stage['stage_id'];
         $matches = $stageMatches[$stageId] ?? [];
+        $drawGroups = $stageGroups[$stageId] ?? [];
+
+        $maxGroups = min(
+            16,
+            intdiv((int) $stage['entry_count'], 2)
+        );
 
         ?>
 
@@ -309,6 +344,187 @@ foreach ($data['matches'] as $row) {
 
             </summary>
 
+
+            <!-- ==================================
+         Group Stage Setup
+    =================================== -->
+
+            <?php if (
+                $canEdit
+                && $stage['format'] === 'ROUND_ROBIN'
+                && $matches === []
+                && $drawGroups === []
+                && $maxGroups >= 2
+            ): ?>
+
+                <div class="space-y-3 border-t border-border p-4">
+
+                    <div>
+                        <h3 class="text-menu font-semibold">
+                            แบ่งกลุ่มการแข่งขัน
+                        </h3>
+
+                        <p class="mt-1 text-caption text-muted">
+                            เลือกจำนวนกลุ่มที่ต้องการ
+                            หรือสร้างคู่แข่งขันโดยไม่แบ่งกลุ่ม
+                        </p>
+                    </div>
+
+                    <form method="post"
+                        action="<?= e($formUrl) ?>"
+                        class="flex flex-wrap items-end gap-3"
+                        data-confirm-title="จับฉลากแบ่งกลุ่ม"
+                        data-confirm-message="ยืนยันการสุ่มทีมเข้าสู่กลุ่มการแข่งขันหรือไม่"
+                        data-confirm-detail="ระบบจะกระจายจำนวนทีมให้ใกล้เคียงกัน"
+                        data-confirm-label="จับฉลาก"
+                        data-confirm-tone="primary">
+
+                        <input type="hidden"
+                            name="csrf_token"
+                            value="<?= e($csrf) ?>">
+
+                        <input type="hidden"
+                            name="action"
+                            value="draw_groups">
+
+                        <input type="hidden"
+                            name="stage_id"
+                            value="<?= e($stageId) ?>">
+
+                        <label class="grid w-full gap-2 text-menu sm:w-48">
+
+                            จำนวนกลุ่ม
+
+                            <select name="group_count"
+                                required
+                                class="<?= e($input) ?>">
+
+                                <?php for ($i = 2; $i <= $maxGroups; $i++): ?>
+
+                                    <option value="<?= $i ?>">
+                                        <?= $i ?> กลุ่ม
+                                    </option>
+
+                                <?php endfor; ?>
+
+                            </select>
+
+                        </label>
+
+                        <button type="submit"
+                            class="<?= e($secondary) ?> gap-2">
+
+                            <i class="fa-solid fa-shuffle"
+                                aria-hidden="true"></i>
+
+                            จับฉลากแบ่งกลุ่ม
+
+                        </button>
+
+                    </form>
+
+                </div>
+
+            <?php endif; ?>
+
+
+            <!-- ==================================
+         Group Draw Results
+    =================================== -->
+
+            <?php if ($drawGroups !== []): ?>
+
+                <?php
+
+                $expectedMatches = 0;
+
+                foreach ($drawGroups as $group) {
+
+                    $n = count($group['teams']);
+
+                    $expectedMatches += intdiv(
+                        $n * ($n - 1),
+                        2
+                    );
+                }
+
+                ?>
+
+                <section class="space-y-3 border-t border-border p-4">
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+
+                        <h3 class="text-menu font-semibold">
+                            ผลการแบ่งกลุ่ม
+                        </h3>
+
+                        <p class="text-caption text-muted">
+
+                            <?= count($drawGroups) ?> กลุ่ม
+                            · <?= $expectedMatches ?> แมตช์ตามแผน
+
+                        </p>
+
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+
+                        <?php foreach ($drawGroups as $group): ?>
+
+                            <div class="overflow-hidden rounded-card border border-border">
+
+                                <header class="flex items-center justify-between gap-2 bg-background px-3 py-3">
+
+                                    <h4 class="text-menu font-semibold">
+
+                                        <?= e($group['name']) ?>
+
+                                    </h4>
+
+                                    <span class="text-caption text-muted">
+
+                                        <?= count($group['teams']) ?> ทีม
+
+                                    </span>
+
+                                </header>
+
+                                <div>
+
+                                    <?php foreach ($group['teams'] as $team): ?>
+
+                                        <div class="flex items-center gap-3 border-t border-border px-3 py-2.5">
+
+                                            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+
+                                                <i class="fa-solid fa-shield-halved"
+                                                    aria-hidden="true"></i>
+
+                                            </div>
+
+                                            <p class="min-w-0 break-words text-menu">
+
+                                                <?= e($team) ?>
+
+                                            </p>
+
+                                        </div>
+
+                                    <?php endforeach; ?>
+
+                                </div>
+
+                            </div>
+
+                        <?php endforeach; ?>
+
+                    </div>
+
+                </section>
+
+            <?php endif; ?>
+
+
             <?php if (
                 $canEdit
                 && $stage['format'] === 'ROUND_ROBIN'
@@ -319,7 +535,11 @@ foreach ($data['matches'] as $row) {
                 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4">
 
                     <p class="text-menu text-muted">
-                        สร้างคู่แข่งขันแบบพบกันหมดหนึ่งครั้ง
+
+                        <?= $drawGroups !== []
+                            ? 'สร้างคู่แข่งขันแบบพบกันหมดภายในแต่ละกลุ่ม'
+                            : 'สร้างคู่แข่งขันแบบพบกันหมดทั้งรอบ' ?>
+
                     </p>
 
                     <form method="post"
@@ -359,7 +579,20 @@ foreach ($data['matches'] as $row) {
 
                         <thead class="bg-background text-muted">
 
+                            <?php if ($drawGroups !== []): ?>
+
+                                <th scope="col" class="p-3">
+                                    กลุ่ม
+                                </th>
+
+                            <?php endif; ?>
+
+                            <th scope="col" class="p-3">
+                                รอบ
+                            </th>
+
                             <tr>
+
                                 <th scope="col" class="p-3">
                                     รอบ
                                 </th>
@@ -378,6 +611,18 @@ foreach ($data['matches'] as $row) {
                             <?php foreach ($matches as $item): ?>
 
                                 <tr class="border-t border-border">
+
+                                    <?php if ($drawGroups !== []): ?>
+
+                                        <td class="p-3">
+
+                                            <?= e(
+                                                $drawGroups[(string) $item['match']['group_id']]['name'] ?? '-'
+                                            ) ?>
+
+                                        </td>
+
+                                    <?php endif; ?>
 
                                     <td class="p-3">
 
