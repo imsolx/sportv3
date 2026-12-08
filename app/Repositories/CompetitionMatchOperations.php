@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use DomainException;
+use PDO;
+
+trait CompetitionMatchOperations
+{
+    public function readAssignedMatches(string $tid, string $uid, ?string $sid): array
+    {
+        $staff = $this->query("SELECT s.staff_id FROM tournament_staff s
+            JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
+            JOIN role_permissions p ON p.role_code = s.role_code AND p.scope = s.scope
+            WHERE s.tournament_id = ? AND s.user_id = ? AND s.scope = 'TOURNAMENT'
+            AND s.role_code = 'MATCH_OFFICIAL' AND s.status = 'ACTIVE' AND u.status = 'ACTIVE'
+            AND p.permission_code = 'tournament.results.write'", [$tid, $uid])->fetchColumn();
+        if ($staff === false) {
+            throw new DomainException('ไม่มีสิทธิ์ดูแมตช์ที่ได้รับมอบหมาย', 403);
+        }
+        $sport = $sid === null ? '' : ' AND m.tournament_sport_id = ?';
+        $params = $sid === null ? [$tid, $staff] : [$tid, $staff, $sid];
+        return $this->query("SELECT m.match_id, m.round_no, m.starts_at, m.ends_at, m.status,
+                cs.name AS stage_name, ts.display_name AS sport_name, v.name AS venue_name,
+                t.name AS team_name, p.slot_no, p.lane_label
+            FROM matches m
+            JOIN competition_stages cs ON cs.stage_id = m.stage_id
+            JOIN tournament_sports ts ON ts.tournament_sport_id = m.tournament_sport_id
+            LEFT JOIN venues v ON v.tournament_id = m.tournament_id AND v.venue_id = m.venue_id
+            LEFT JOIN match_participants p ON p.match_id = m.match_id
+            LEFT JOIN team_sport_entries e ON e.entry_id = p.entry_id
+            LEFT JOIN teams t ON t.tournament_id = e.tournament_id AND t.team_id = e.team_id
+            WHERE m.tournament_id = ? AND EXISTS (SELECT 1 FROM match_officials o WHERE o.match_id = m.match_id AND o.staff_id = ?)
+            $sport ORDER BY m.starts_at IS NULL, m.starts_at, m.match_id, p.slot_no", $params)->fetchAll();
+    }
+
+    private function matchOperationsData(string $tid, string $sid): array
+    {
+        $scope = [$tid, $sid];
+        return [
+            'venues' => $this->query('SELECT venue_id, name FROM venues WHERE tournament_id = ? AND is_active = 1 ORDER BY name', [$tid])->fetchAll(),
+            'eligible_officials' => $this->query(
+                "SELECT a.staff_id, a.duty, u.display_name FROM sport_staff_assignments a
+                 JOIN tournament_staff s ON s.tournament_id = a.tournament_id AND s.staff_id = a.staff_id
+                 JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
+                 WHERE a.tournament_id = ? AND a.tournament_sport_id = ?
+                   AND s.status = 'ACTIVE' AND u.status = 'ACTIVE' AND s.role_code = 'MATCH_OFFICIAL'
+                 ORDER BY u.display_name, a.duty", $scope
+            )->fetchAll(),
+            'officials' => $this->query(
+                'SELECT o.match_id, o.staff_id, o.duty, u.display_name FROM match_officials o
+                 JOIN tournament_staff s ON s.tournament_id = o.tournament_id AND s.staff_id = o.staff_id
+                 JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
+                 WHERE o.tournament_id = ? AND o.tournament_sport_id = ? ORDER BY u.display_name, o.duty', $scope
+            )->fetchAll(),
+            'dependencies' => $this->query(
+                'SELECT source_match_id, target_match_id, target_slot, source_outcome FROM match_dependencies
+                 WHERE tournament_id = ? AND tournament_sport_id = ? ORDER BY target_slot', $scope
+            )->fetchAll(),
+            'bracket_metadata' => $this->query(
+                "SELECT s.stage_id, a.after_json FROM competition_stages s
+                 JOIN audit_logs a ON a.tournament_id = s.tournament_id
+                 AND a.entity_key = CAST(s.stage_id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                 AND a.entity_table = 'competition_stages' AND a.action_code = 'tournament.stage.plan.created'
+                 WHERE s.tournament_id = ? AND s.tournament_sport_id = ? AND s.format = 'KNOCKOUT'", $scope
+            )->fetchAll(),
+        ];
+    }
+
+    public function createVenue(string $tid, string $sid, string $uid, string $name): void
+    {
+        $this->transaction(function () use ($tid, $sid, $uid, $name): void {
+            $actor = $this->guard($tid, $uid);
+            $this->sport($tid, $sid, $actor, true);
+            if ($actor['role_code'] !== 'OPERATION_ADMIN') {
+                throw new DomainException('ให้ผู้จัดการโครงการเพิ่มสนามแข่งขัน', 403);
+            }
+            if ($this->query('SELECT 1 FROM venues WHERE tournament_id = ? AND name = ? FOR UPDATE', [$tid, $name])->fetchColumn()) {
+                throw new DomainException('มีสนามชื่อนี้แล้ว', 409);
+            }
+            $this->query('INSERT INTO venues (tournament_id, name) VALUES (?, ?)', [$tid, $name]);
+            $this->audit($tid, $uid, 'tournament.venue.created', 'venues', (string) $this->pdo->lastInsertId(), ['name' => $name]);
+        });
+    }
+
+    public function manageMatch(string $tid, string $sid, string $uid, string $mid, string $version, string $action, array $values): void
+    {
+        $this->transaction(function () use ($tid, $sid, $uid, $mid, $version, $action, $values): void {
+            // Every module write locks the tournament first, including changes in other sports.
+            $actor = $this->guard($tid, $uid);
+            $this->sport($tid, $sid, $actor, true);
+            $scope = [$tid, $sid, $mid];
+            $match = $this->query(
+                'SELECT * FROM matches WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ? FOR UPDATE',
+                $scope
+            )->fetch(PDO::FETCH_ASSOC);
+            if (!$match) {
+                throw new DomainException('ไม่พบแมตช์ในรายการนี้', 404);
+            }
+            if ($match['updated_at'] !== $version || !in_array($match['status'], ['DRAFT', 'SCHEDULED'], true)
+                || $match['purpose'] !== 'COMPETITION'
+                || $this->query('SELECT 1 FROM match_results WHERE match_id = ? LIMIT 1 FOR UPDATE', [$mid])->fetchColumn()) {
+                throw new DomainException('แมตช์ถูกเปลี่ยนหรือมีประวัติการแข่งขัน กรุณาโหลดหน้าใหม่', 409);
+            }
+
+            if ($action === 'schedule_match' || $action === 'unschedule_match') {
+                $next = $action === 'schedule_match' ? $this->validateSchedule($tid, $mid, $values) : [null, null, null];
+                [$start, $end, $venue] = $next;
+                $status = $start === null ? 'DRAFT' : 'SCHEDULED';
+                $this->query('UPDATE matches SET starts_at = ?, ends_at = ?, venue_id = ?, status = ?, updated_at = UTC_TIMESTAMP(6)
+                              WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ?',
+                    [$start, $end, $venue, $status, ...$scope]);
+                $this->audit($tid, $uid, 'tournament.match.' . $action, 'matches', $mid, [
+                    'starts_at' => $start, 'ends_at' => $end, 'venue_id' => $venue, 'status' => $status,
+                    'previous' => array_intersect_key($match, array_flip(['starts_at', 'ends_at', 'venue_id', 'status'])),
+                ]);
+                return;
+            }
+
+            [$staff, $duty, $oldStaff, $oldDuty] = $values;
+            if ($action === 'assign_official') {
+                $valid = $this->query("SELECT a.staff_id FROM sport_staff_assignments a
+                    JOIN tournament_staff s ON s.tournament_id = a.tournament_id AND s.staff_id = a.staff_id
+                    JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
+                    WHERE a.tournament_id = ? AND a.tournament_sport_id = ? AND a.staff_id = ? AND a.duty = ?
+                    AND s.status = 'ACTIVE' AND u.status = 'ACTIVE' AND s.role_code = 'MATCH_OFFICIAL' FOR UPDATE",
+                    [$tid, $sid, $staff, $duty])->fetchColumn();
+                if ($valid === false) {
+                    throw new DomainException('เจ้าหน้าที่หรือหน้าที่อยู่นอกขอบเขตรายการนี้', 422);
+                }
+                if ($match['starts_at'] !== null && $match['ends_at'] !== null) {
+                    $this->checkOfficialConflict($tid, $mid, $match['starts_at'], $match['ends_at'], $staff);
+                }
+            }
+            if ($oldStaff !== null) {
+                $deleted = $this->query('DELETE FROM match_officials WHERE tournament_id = ? AND tournament_sport_id = ?
+                    AND match_id = ? AND staff_id = ? AND duty = ?', [...$scope, $oldStaff, $oldDuty])->rowCount();
+                if ($deleted !== 1) {
+                    throw new DomainException('การมอบหมายเปลี่ยนแปลงแล้ว', 409);
+                }
+            }
+            if ($action === 'assign_official') {
+                if ($this->query('SELECT 1 FROM match_officials WHERE match_id = ? AND staff_id = ? AND duty = ? FOR UPDATE',
+                    [$mid, $staff, $duty])->fetchColumn()) {
+                    throw new DomainException('เจ้าหน้าที่มีหน้าที่นี้ในแมตช์แล้ว', 409);
+                }
+                $this->query('INSERT INTO match_officials (tournament_id, tournament_sport_id, match_id, staff_id, duty)
+                              VALUES (?, ?, ?, ?, ?)', [...$scope, $staff, $duty]);
+            }
+            $this->query('UPDATE matches SET updated_at = UTC_TIMESTAMP(6) WHERE match_id = ?', [$mid]);
+            $this->audit($tid, $uid, 'tournament.match.' . $action, 'matches', $mid, ['staff_id' => $staff, 'duty' => $duty,
+                'previous_staff_id' => $oldStaff, 'previous_duty' => $oldDuty]);
+        });
+    }
+
+    private function validateSchedule(string $tid, string $mid, array $values): array
+    {
+        [$startLocal, $endLocal, $venue] = $values;
+        $tournament = $this->query('SELECT starts_on, ends_on, timezone_name FROM tournaments WHERE tournament_id = ?', [$tid])->fetch();
+        $zone = new DateTimeZone($tournament['timezone_name']);
+        $utc = new DateTimeZone('UTC');
+        $times = [];
+        foreach ([$startLocal, $endLocal] as $value) {
+            $time = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, $zone);
+            if (!$time || $time->format('Y-m-d\TH:i') !== $value) {
+                throw new DomainException('วันหรือเวลาไม่ถูกต้อง', 422);
+            }
+            $day = $time->format('Y-m-d');
+            if (($tournament['starts_on'] !== null && $day < $tournament['starts_on'])
+                || ($tournament['ends_on'] !== null && $day > $tournament['ends_on'])) {
+                throw new DomainException('วันแข่งขันอยู่นอกช่วงทัวร์นาเมนท์', 422);
+            }
+            $times[] = $time->setTimezone($utc)->format('Y-m-d H:i:s');
+        }
+        [$start, $end] = $times;
+        if ($end <= $start) {
+            throw new DomainException('เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม', 422);
+        }
+        if (!$this->query('SELECT 1 FROM venues WHERE tournament_id = ? AND venue_id = ? AND is_active = 1 FOR UPDATE', [$tid, $venue])->fetchColumn()) {
+            throw new DomainException('สนามแข่งขันไม่พร้อมใช้งานในทัวร์นาเมนท์นี้', 422);
+        }
+
+        $overlap = "m.tournament_id = ? AND m.match_id <> ? AND m.starts_at < ? AND m.ends_at > ? AND m.status <> 'CANCELLED'";
+        $window = [$tid, $mid, $end, $start];
+        if ($this->query("SELECT 1 FROM matches m WHERE $overlap AND m.venue_id = ? LIMIT 1 FOR UPDATE", [...$window, $venue])->fetchColumn()) {
+            throw new DomainException('สนามถูกใช้ในช่วงเวลานี้แล้ว', 409);
+        }
+        if ($this->query("SELECT 1 FROM matches m
+             JOIN match_participants p ON p.match_id = m.match_id
+             JOIN team_sport_entries e ON e.entry_id = p.entry_id
+             JOIN team_sport_entries mine ON mine.tournament_id = e.tournament_id AND mine.team_id = e.team_id
+             JOIN match_participants mp ON mp.entry_id = mine.entry_id AND mp.match_id = ?
+             WHERE $overlap LIMIT 1 FOR UPDATE", [$mid, ...$window])->fetchColumn()) {
+            throw new DomainException('มีทีมที่แข่งขันในช่วงเวลาเดียวกัน', 409);
+        }
+        if ($this->query('SELECT 1 FROM match_dependencies d JOIN matches m ON m.match_id = d.source_match_id
+             WHERE d.target_match_id = ? AND m.ends_at IS NOT NULL AND m.ends_at > ? LIMIT 1 FOR UPDATE', [$mid, $start])->fetchColumn()
+            || $this->query('SELECT 1 FROM match_dependencies d JOIN matches m ON m.match_id = d.target_match_id
+             WHERE d.source_match_id = ? AND m.starts_at IS NOT NULL AND m.starts_at < ? LIMIT 1 FOR UPDATE', [$mid, $end])->fetchColumn()) {
+            throw new DomainException('เวลาแข่งขันขัดกับลำดับแมตช์ในสาย', 409);
+        }
+        foreach ($this->query('SELECT DISTINCT staff_id FROM match_officials WHERE match_id = ?', [$mid])->fetchAll(PDO::FETCH_COLUMN) as $staff) {
+            $this->checkOfficialConflict($tid, $mid, $start, $end, (string) $staff);
+        }
+        return [$start, $end, $venue];
+    }
+
+    private function checkOfficialConflict(string $tid, string $mid, string $start, string $end, string $staff): void
+    {
+        if ($this->query("SELECT 1 FROM matches m JOIN match_officials o ON o.match_id = m.match_id
+             WHERE m.tournament_id = ? AND m.match_id <> ? AND o.staff_id = ? AND m.status <> 'CANCELLED'
+             AND m.starts_at < ? AND m.ends_at > ? LIMIT 1 FOR UPDATE", [$tid, $mid, $staff, $end, $start])->fetchColumn()) {
+            throw new DomainException('เจ้าหน้าที่มีแมตช์อื่นในช่วงเวลาเดียวกัน', 409);
+        }
+    }
+}

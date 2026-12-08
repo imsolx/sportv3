@@ -141,7 +141,7 @@ $hasEditable = in_array(true, $editableSports, true);
                     <tr>
 
                         <th scope="col"
-                            class="sticky left-0 z-30 min-w-52 border-b border-r border-border bg-background px-4 py-3 text-left sm:min-w-64">
+                            class="sticky left-0 z-30 min-w-36 border-b border-r border-border bg-background px-4 py-2 text-left align-middle sm:min-w-52">
 
                             ทีมหลัก
 
@@ -173,47 +173,39 @@ $hasEditable = in_array(true, $editableSports, true);
                             ?>
 
                             <th scope="col"
-                                class="w-44 min-w-44 max-w-52 border-b border-r border-border bg-background px-3 py-3 text-center align-top">
+                                class="w-52 min-w-52 max-w-72 border-b border-r border-border bg-background px-3 py-2 text-center align-middle sm:w-60 sm:min-w-60">
 
-                                <p class="whitespace-normal wrap-break-word font-medium">
+                                <div class="flex items-center justify-center gap-1">
 
-                                    <?= e($sport['display_name']) ?>
+                                    <?php if ($editableSports[$sid]): ?>
+                                        <?php $selectLabel = 'เลือกทีมทั้งหมดในรายการ' . $sport['display_name']; ?>
+                                        <label class="relative inline-grid size-9 shrink-0 cursor-pointer place-items-center has-disabled:cursor-not-allowed"
+                                            title="<?= e($selectLabel) ?>">
+                                            <input
+                                                type="checkbox"
+                                                data-column-select="<?= e($sid) ?>"
+                                                aria-label="<?= e($selectLabel) ?>"
+                                                disabled
+                                                class="peer size-5 appearance-none rounded-full border border-border bg-surface checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">
+                                            <i class="fa-solid fa-check pointer-events-none absolute hidden text-caption text-white peer-checked:block" aria-hidden="true"></i>
+                                            <i class="fa-solid fa-minus pointer-events-none absolute hidden text-caption text-white peer-indeterminate:block" aria-hidden="true"></i>
+                                        </label>
+                                    <?php else: ?>
+                                        <span class="inline-grid size-9 shrink-0 place-items-center text-caption text-muted" title="ล็อก">
+                                            <i class="fa-solid fa-lock" aria-hidden="true"></i><span class="sr-only">ล็อก</span>
+                                        </span>
+                                    <?php endif; ?>
 
-                                </p>
+                                    <div class="min-w-0 max-w-40 text-left">
+                                        <span class="block whitespace-normal wrap-break-word font-medium">
+                                            <?= e($sport['display_name']) ?>
+                                        </span>
+                                        <span class="block whitespace-nowrap text-caption font-normal text-muted">
+                                            <?= $eventCount ?> ทีม
+                                        </span>
+                                    </div>
 
-                                <p class="mt-1 text-caption font-normal text-muted">
-
-                                    <?= $eventCount ?> ทีม
-
-                                </p>
-
-                                <?php if ($editableSports[$sid]): ?>
-
-                                    <label class="mt-2 inline-flex cursor-pointer items-center gap-2 text-caption font-normal text-muted">
-
-                                        <input
-                                            type="checkbox"
-                                            data-column-select="<?= e($sid) ?>"
-                                            aria-label="<?= e('เลือกทุกทีมใน ' . $sport['display_name']) ?>"
-                                            disabled
-                                            class="h-4 w-4 accent-primary">
-
-                                        เลือกทั้งหมด
-
-                                    </label>
-
-                                <?php else: ?>
-
-                                    <p class="mt-2 text-caption font-normal text-muted">
-
-                                        <i class="fa-solid fa-lock"
-                                            aria-hidden="true"></i>
-
-                                        ล็อก
-
-                                    </p>
-
-                                <?php endif; ?>
+                                </div>
 
                             </th>
 
@@ -250,7 +242,7 @@ $hasEditable = in_array(true, $editableSports, true);
                                             ) ?>">
 
                             <th scope="row"
-                                class="sticky left-0 z-10 w-52 max-w-64 border-b border-r border-border bg-surface px-4 py-3 text-left font-medium">
+                                class="sticky left-0 z-10 w-36 max-w-56 border-b border-r border-border bg-surface px-4 py-3 text-left font-medium sm:w-52">
 
                                 <div class="flex items-center gap-3">
 
@@ -313,14 +305,14 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                         <!-- ข้อมูลหลายทีมจากระบบรุ่นเดิม -->
 
-                                        <div class="space-y-1">
+                                        <div class="inline-flex items-center justify-center gap-2">
 
                                             <i class="fa-solid fa-circle-exclamation text-warning"
                                                 aria-hidden="true"></i>
 
-                                            <p class="text-caption text-warning">
+                                            <span class="text-caption text-warning">
                                                 ข้อมูลเดิม <?= count($existing) ?> รายการ
-                                            </p>
+                                            </span>
 
                                         </div>
 
@@ -365,7 +357,7 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                         ?>
 
-                                        <div class="flex flex-col items-center gap-1">
+                                        <div class="inline-flex items-center justify-center gap-2">
 
                                             <i class="fa-solid <?= e($icon) ?> text-lg <?= e($color) ?>"
                                                 aria-hidden="true"></i>

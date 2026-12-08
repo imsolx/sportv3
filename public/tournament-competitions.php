@@ -102,6 +102,21 @@ try {
 
         try {
 
+            if (($_POST['action'] ?? null) === 'preview_advanced_plan') {
+                try {
+                    $preview = $service->previewAdvanced($tid, $sid, $_POST);
+                    $clearOutput();
+                    header('Content-Type: application/json; charset=UTF-8');
+                    echo json_encode($preview, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                } catch (DomainException $e) {
+                    $clearOutput();
+                    header('Content-Type: application/json; charset=UTF-8');
+                    http_response_code(in_array($e->getCode(), [403, 404, 409, 422], true) ? $e->getCode() : 500);
+                    echo json_encode(['error' => $e->getMessage()], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                }
+                exit;
+            }
+
             $message = $service->execute($tid, $sid, $_POST);
 
             $_SESSION[$noticeKey] = [
@@ -126,10 +141,14 @@ try {
 
     $data = $service->get($tid, $sid);
 
-    $data['title'] = 'จัดการการแข่งขัน';
+    $assigned = $data['role_code'] === 'MATCH_OFFICIAL';
+    $data['title'] = $assigned ? 'แมตช์ที่ได้รับมอบหมาย' : 'จัดการการแข่งขัน';
     $data['notice'] = '';
     $data['error'] = '';
-    $data['active_menu'] = 'competitions';
+    $data['active_menu'] = $assigned ? 'assigned-matches' : 'competitions';
+    if ($assigned) {
+        $viewPath = BASE_PATH . '/app/Views/tournaments/assigned-competition-matches.php';
+    }
     $data['dashboard_navigation_enabled'] = true;
 
     $data['dashboard_user'] = [

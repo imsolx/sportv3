@@ -149,6 +149,80 @@ final class TournamentStaffRepository
     }
 
 
+    /**
+     * ค้นหาบัญชีที่ยังไม่เป็นสมาชิกโครงการ
+     */
+    public function searchAvailableUsers(
+        string $tournamentId,
+        string $actorUserId,
+        string $keyword
+    ): array {
+
+        $pattern = '%' . strtr($keyword, [
+            '!' => '!!',
+            '%' => '!%',
+            '_' => '!_',
+        ]) . '%';
+
+        $statement = $this->pdo->prepare(
+            "SELECT
+                u.display_name,
+                u.email
+             FROM users u
+
+             WHERE u.scope = 'TOURNAMENT'
+               AND u.status = 'ACTIVE'
+
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM tournament_staff s
+                   WHERE s.tournament_id = :target_id
+                     AND s.user_id = u.user_id
+               )
+
+               AND EXISTS (
+                   SELECT 1
+                   FROM tournament_staff actor
+                   JOIN users au
+                     ON au.user_id = actor.user_id
+                     AND au.scope = actor.scope
+                   JOIN role_permissions rp
+                     ON rp.role_code = actor.role_code
+                     AND rp.scope = actor.scope
+                   JOIN tournaments t
+                     ON t.tournament_id = actor.tournament_id
+
+                   WHERE actor.tournament_id = :actor_tid
+                     AND actor.user_id = :actor_uid
+                     AND actor.scope = 'TOURNAMENT'
+                     AND actor.status = 'ACTIVE'
+                     AND au.status = 'ACTIVE'
+                     AND t.status = 'DRAFT'
+                     AND rp.permission_code =
+                         'tournament.staff.manage'
+               )
+
+               AND (
+                   u.display_name LIKE :name ESCAPE '!'
+                   OR u.email LIKE :email ESCAPE '!'
+               )
+
+             ORDER BY u.display_name, u.user_id
+             LIMIT 20"
+        );
+
+        $statement->execute([
+            'target_id' => $tournamentId,
+            'actor_tid' => $tournamentId,
+            'actor_uid' => $actorUserId,
+            'name' => $pattern,
+            'email' => $pattern,
+        ]);
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+
     // ==========================================
     // 2. เพิ่มสมาชิกจากบัญชีที่มีอยู่
     // ==========================================

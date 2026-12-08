@@ -75,6 +75,7 @@ foreach ($data['groups'] as $row) {
 }
 
 $stageMatches = [];
+$stageTeamNames = [];
 
 foreach ($data['matches'] as $row) {
 
@@ -86,9 +87,39 @@ foreach ($data['matches'] as $row) {
     if ($row['slot_no'] !== null) {
 
         $name = $getEntryName($row);
-        $stageMatches[$stageId][$matchId]['teams'][] = $name;
+        $stageMatches[$stageId][$matchId]['teams'][(int) $row['slot_no']] = $row['lane_label'] === null
+            ? $name : 'ช่อง ' . $row['lane_label'] . ' · ' . $name;
+        $stageMatches[$stageId][$matchId]['colors'][(int) $row['slot_no']] = $row['color_hex'];
+        $stageTeamNames[$stageId][$row['entry_id']] = $name;
     }
 }
+$bracketByes = [];
+foreach ($data['bracket_metadata'] ?? [] as $metadata) {
+    $plan = json_decode($metadata['after_json'] ?? '', true);
+    foreach ($plan['byes'] ?? [] as $bye) {
+        $name = $stageTeamNames[$metadata['stage_id']][$bye['entry'] ?? ''] ?? null;
+        if ($name !== null) {
+            $bracketByes[$metadata['stage_id']][] = $name;
+        }
+    }
+}
+
+$dependencies = [];
+foreach ($data['dependencies'] ?? [] as $dependency) {
+    $dependencies[$dependency['target_match_id']][(int) $dependency['target_slot']] = $dependency;
+}
+$officialsByMatch = [];
+foreach ($data['officials'] ?? [] as $official) {
+    $officialsByMatch[$official['match_id']][] = $official;
+}
+$zone = new DateTimeZone($data['tournament']['timezone_name'] ?? 'Asia/Bangkok');
+$localDate = static fn (?string $date): string => $date === null ? '' :
+    (new DateTimeImmutable($date, new DateTimeZone('UTC')))->setTimezone($zone)->format('Y-m-d\TH:i');
+$allMatches = [];
+foreach ($stageMatches as $items) {
+    $allMatches += $items;
+}
+$unscheduled = count(array_filter($allMatches, static fn (array $item): bool => $item['match']['status'] === 'DRAFT'));
 ?>
 
 <section class="min-w-0 space-y-5">
@@ -307,6 +338,19 @@ foreach ($data['matches'] as $row) {
 
     <?php endif; ?>
 
+    <?php if ($data['sport'] !== null): ?>
+        <section class="flex flex-wrap items-start justify-between gap-4 rounded-card border border-border p-4" aria-label="ตารางและเจ้าหน้าที่">
+            <div>
+                <h2 class="font-semibold">ตารางและเจ้าหน้าที่</h2>
+                <p class="text-menu text-muted" data-schedule-count><?= $unscheduled ?> แมตช์รอจัดตาราง · เวลา <?= e($zone->getName()) ?></p>
+            </div>
+            <label class="flex items-center gap-2 text-menu"><input type="checkbox" data-unscheduled-only> แสดงเฉพาะแมตช์รอจัดตาราง</label>
+            <?php if ($canEdit && $data['role_code'] === 'OPERATION_ADMIN'): ?>
+                <button type="button" data-dialog-open aria-haspopup="dialog" aria-controls="venue-create" class="<?= e($secondary) ?>">เพิ่มสนาม</button>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
+
     <?php foreach ($data['stages'] as $stage): ?>
 
         <?php
@@ -322,10 +366,11 @@ foreach ($data['matches'] as $row) {
 
         ?>
 
-        <details open
+        <div class="relative">
+        <details open id="competition-stage-<?= e($stageId) ?>"
             class="overflow-hidden rounded-card border border-border">
 
-            <summary class="flex cursor-pointer items-center gap-3 bg-background px-4 py-3">
+            <summary class="flex list-none cursor-pointer items-center gap-3 bg-background py-3 pl-4 <?= $canEdit ? 'pr-24' : 'pr-5' ?>">
 
                 <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft font-semibold text-primary">
 
@@ -341,7 +386,7 @@ foreach ($data['matches'] as $row) {
 
                     <p class="text-caption text-muted">
 
-                        <?= e($formats[$stage['format']]) ?>
+                        <?= e($formats[$stage['format']] ?? $stage['format']) ?>
 
                         · <?= (int) $stage['entry_count'] ?> ทีม
 
@@ -351,18 +396,8 @@ foreach ($data['matches'] as $row) {
 
                 </div>
 
+                <i class="fa-solid fa-chevron-down absolute right-5 top-6 text-muted" aria-hidden="true"></i>
             </summary>
-
-            <?php if ($canEdit): ?>
-                <div class="flex justify-end border-t border-border px-4 py-2">
-                    <button type="button" data-dialog-open aria-haspopup="dialog"
-                        aria-controls="stage-manage-<?= e($stageId) ?>"
-                        aria-label="<?= e('จัดการรอบ ' . $stage['name']) ?>"
-                        class="inline-flex h-10 w-10 items-center justify-center rounded-control hover:bg-nav-hover">
-                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-                    </button>
-                </div>
-            <?php endif; ?>
 
             <!-- ==================================
          Group Stage Setup
@@ -590,6 +625,10 @@ foreach ($data['matches'] as $row) {
 
             <?php if ($matches !== []): ?>
 
+                <?php if ($stage['format'] === 'KNOCKOUT') {
+                    require BASE_PATH . '/app/Views/tournaments/competition-bracket.php';
+                } ?>
+
                 <div class="overflow-x-auto"
                     tabindex="0"
                     aria-label="คู่แข่งขัน">
@@ -606,20 +645,21 @@ foreach ($data['matches'] as $row) {
                                     รอบ
                                 </th>
                                 <th scope="col" class="p-3">
-                                    คู่แข่งขัน
+                                    ผู้เข้าแข่งขัน
                                 </th>
                                 <th scope="col" class="p-3">
                                     สถานะ
                                 </th>
+                                <th scope="col" class="p-3">ตารางและเจ้าหน้าที่</th>
                             </tr>
 
                         </thead>
 
                         <tbody>
 
-                            <?php foreach ($matches as $item): ?>
-
-                                <tr class="border-t border-border">
+                            <?php foreach ($matches as $mid => $item): ?>
+                                <?php $match = $item['match']; ?>
+                                <tr class="border-t border-border" data-competition-match="<?= e($match['status']) ?>">
 
                                     <?php if ($drawGroups !== []): ?>
 
@@ -641,15 +681,14 @@ foreach ($data['matches'] as $row) {
 
                                     <td class="p-3 font-medium">
 
-                                        <?= e(implode(
-                                            '  VS  ',
-                                            $item['teams'] ?? []
-                                        )) ?>
+                                        <?= e(implode($stage['format'] === 'HEATS' ? ' · ' : ' VS ', $item['teams'] ?? [])) ?>
+                                        <?php if (isset($dependencies[$mid])): ?>
+                                            <span class="block text-caption text-muted">ดูตำแหน่งจากสายการแข่งขัน</span>
+                                        <?php endif; ?>
 
                                     </td>
 
                                     <td class="p-3 text-caption text-muted">
-
                                         <?= e([
                                             'DRAFT' => 'ร่าง',
                                             'SCHEDULED' => 'จัดตารางแล้ว',
@@ -657,8 +696,24 @@ foreach ($data['matches'] as $row) {
                                             'FINISHED' => 'เสร็จสิ้น',
                                             'POSTPONED' => 'เลื่อนแข่งขัน',
                                             'CANCELLED' => 'ยกเลิก',
-                                        ][$item['match']['status']] ?? '') ?>
+                                        ][$match['status']] ?? '') ?>
+                                    </td>
 
+                                    <td class="space-y-1 p-3 text-caption text-muted">
+                                        <?php $staff = $officialsByMatch[$mid] ?? []; ?>
+                                        <p><?= e($match['starts_at'] === null ? 'รอจัดตาราง' : str_replace('T', ' ', $localDate($match['starts_at'])) . ' – ' . str_replace('T', ' ', $localDate($match['ends_at']))) ?></p>
+                                        <?php if ($match['venue_name'] !== null): ?><p><?= e($match['venue_name']) ?></p><?php endif; ?>
+                                        <?php if ($staff !== []): ?><p><?= e(implode(', ', array_column($staff, 'display_name'))) ?></p><?php endif; ?>
+                                        <?php if ($canEdit && !$match['has_results'] && $match['purpose'] === 'COMPETITION' && in_array($match['status'], ['DRAFT', 'SCHEDULED'], true)): ?>
+                                            <button type="button" data-dialog-open aria-haspopup="dialog" aria-controls="match-operations"
+                                                class="<?= e($secondary) ?>"
+                                                data-match-operations="<?= e(json_encode([
+                                                    'id' => (string) $mid, 'title' => $stage['name'] . ' · รอบ ' . $match['round_no'],
+                                                    'version' => $match['updated_at'], 'venue' => (string) $match['venue_id'],
+                                                    'start' => $localDate($match['starts_at']), 'end' => $localDate($match['ends_at']),
+                                                    'staff' => $staff, 'pending' => count($item['teams'] ?? []) < 2 && isset($dependencies[$mid]),
+                                                ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>">จัดตารางและเจ้าหน้าที่</button>
+                                        <?php endif; ?>
                                     </td>
 
                                 </tr>
@@ -682,6 +737,15 @@ foreach ($data['matches'] as $row) {
             <?php endif; ?>
 
         </details>
+        <?php if ($canEdit): ?>
+            <button type="button" data-dialog-open aria-haspopup="dialog"
+                aria-controls="stage-manage-<?= e($stageId) ?>"
+                aria-label="<?= e('จัดการรอบ ' . $stage['name']) ?>"
+                class="absolute right-10 top-3 inline-flex h-10 w-10 items-center justify-center rounded-control hover:bg-nav-hover">
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+            </button>
+        <?php endif; ?>
+        </div>
 
     <?php endforeach; ?>
 
@@ -724,6 +788,7 @@ if ($canEdit):
     foreach ($data['stages'] as $stage) {
         $stageId = (string) $stage['stage_id'];
         $stageName = $stage['name'];
+        $safeDraft = !$stage['has_protected_matches'];
         $stageFields = static function (string $action) use ($stageId, $stageName, $csrf): void {
             ?>
             <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
@@ -737,7 +802,7 @@ if ($canEdit):
             'title' => 'จัดการรอบการแข่งขัน',
             'description' => $stageName,
             'size' => 'sm',
-            'render' => static function () use ($stageId, $stageName, $stageFields, $formUrl): void {
+            'render' => static function () use ($stageId, $stageName, $stageFields, $formUrl, $canCreate, $safeDraft): void {
                 ?>
                 <div class="space-y-2">
                     <button type="button" data-dialog-open aria-haspopup="dialog"
@@ -745,10 +810,19 @@ if ($canEdit):
                         class="min-h-control w-full rounded-control px-3 py-2 text-left text-menu hover:bg-nav-hover">
                         แก้ชื่อรอบการแข่งขัน
                     </button>
+                    <?php if ($safeDraft && $canCreate): ?>
+                        <button type="button" data-dialog-open aria-haspopup="dialog" aria-controls="stage-create"
+                            data-replace-stage="<?= e($stageId) ?>" data-replace-name="<?= e(hash('sha256', $stageName)) ?>"
+                            data-stage-title="<?= e($stageName) ?>"
+                            class="min-h-control w-full rounded-control px-3 py-2 text-left text-menu hover:bg-nav-hover">
+                            จัดรอบฉบับร่างใหม่
+                        </button>
+                    <?php endif; ?>
+                    <?php if ($safeDraft): ?>
                     <form action="<?= e($formUrl) ?>" method="post"
                         data-confirm-title="ลบรอบการแข่งขัน"
                         data-confirm-message="<?= e('ลบรอบ ' . $stageName . ' หรือไม่?') ?>"
-                        data-confirm-detail="ลบได้เฉพาะรอบฉบับร่างที่ไม่มีผล ตารางแข่ง เจ้าหน้าที่ หรือความสัมพันธ์กับแมตช์อื่น"
+                        data-confirm-detail="ลบได้เฉพาะรอบฉบับร่างที่ไม่มีผล ตารางแข่ง เจ้าหน้าที่ หรือความสัมพันธ์กับแมตช์นอกรอบ"
                         data-confirm-label="ลบรอบ" data-confirm-tone="danger">
                         <?php $stageFields('delete_stage'); ?>
                         <button type="submit"
@@ -756,6 +830,7 @@ if ($canEdit):
                             ลบรอบการแข่งขัน
                         </button>
                     </form>
+                    <?php endif; ?>
                 </div>
                 <?php
             },
@@ -788,6 +863,7 @@ if ($canEdit):
         require BASE_PATH . '/app/Views/components/dialog.php';
     }
 
+    require BASE_PATH . '/app/Views/tournaments/competition-operations.php';
     require BASE_PATH . '/app/Views/components/confirm-dialog.php';
 
 ?>
@@ -797,6 +873,8 @@ if ($canEdit):
                                         ) ?>" defer></script>
 
 <?php endif; ?>
+
+<script src="assets/js/competition-operations.js?v=<?= (int) filemtime(BASE_PATH . '/public/assets/js/competition-operations.js') ?>" defer></script>
 
 <?php if ($canCreate): ?>
 

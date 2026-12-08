@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Services\CompetitionPlan;
 use PDO;
 use DomainException;
 use PDOException;
@@ -15,6 +16,8 @@ use Throwable;
  */
 final class TournamentCompetitionRepository
 {
+    use CompetitionMatchOperations;
+
     public function __construct(private PDO $pdo) {}
 
     private function query(
@@ -215,7 +218,7 @@ final class TournamentCompetitionRepository
                 $entries = $this->query(
                     "SELECT e.entry_id, e.team_id, e.entry_code,
                             e.display_name, e.seed_no,
-                            t.name AS team_name,
+                            t.name AS team_name, t.color_hex, t.logo_asset_id,
                             (
                                 SELECT COUNT(*)
                                 FROM team_sport_entries x
@@ -243,7 +246,19 @@ final class TournamentCompetitionRepository
                         ) AS entry_count,
                         (SELECT COUNT(*) FROM matches m
                          WHERE m.stage_id = s.stage_id
-                        ) AS match_count
+                        ) AS match_count,
+                        EXISTS (SELECT 1 FROM matches m WHERE m.stage_id = s.stage_id AND (
+                            m.status <> 'DRAFT' OR m.purpose <> 'COMPETITION' OR m.venue_id IS NOT NULL
+                            OR m.starts_at IS NOT NULL OR m.ends_at IS NOT NULL
+                            OR EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = m.match_id)
+                            OR EXISTS (SELECT 1 FROM match_officials o WHERE o.match_id = m.match_id)
+                            OR EXISTS (SELECT 1 FROM match_dependencies d
+                                JOIN matches target ON target.match_id = d.target_match_id
+                                WHERE d.source_match_id = m.match_id AND target.stage_id <> s.stage_id)
+                            OR EXISTS (SELECT 1 FROM match_dependencies d
+                                JOIN matches source ON source.match_id = d.source_match_id
+                                WHERE d.target_match_id = m.match_id AND source.stage_id <> s.stage_id)
+                        )) AS has_protected_matches
                      FROM competition_stages s
                      WHERE s.tournament_id = ?
                        AND s.tournament_sport_id = ?
@@ -263,14 +278,17 @@ final class TournamentCompetitionRepository
                 $matches = $this->query(
                     "SELECT m.match_id, m.stage_id, m.group_id,
                             m.round_no, m.match_code,
-                            m.status, m.rule_id,
-                            p.slot_no, e.entry_code,
-                            t.name AS team_name,
+                            m.status, m.rule_id, m.purpose, m.updated_at,
+                            m.venue_id, m.starts_at, m.ends_at, v.name AS venue_name,
+                            EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = m.match_id) AS has_results,
+                            p.slot_no, p.lane_label, e.entry_id, e.entry_code,
+                            t.name AS team_name, t.color_hex, t.logo_asset_id,
                             (SELECT COUNT(*) FROM team_sport_entries x
                              WHERE x.tournament_id = e.tournament_id
                                AND x.tournament_sport_id = e.tournament_sport_id
                                AND x.team_id = e.team_id) AS team_entry_count
                      FROM matches m
+                     LEFT JOIN venues v ON v.tournament_id = m.tournament_id AND v.venue_id = m.venue_id
                      LEFT JOIN match_participants p
                        ON p.tournament_id = m.tournament_id
                        AND p.tournament_sport_id =
@@ -338,7 +356,7 @@ final class TournamentCompetitionRepository
                     && $sport !== null
                     && (int) $sport['is_active'] === 1
                     && $sport['competition_status'] === 'PREPARING',
-            ];
+            ] + ($selected === null ? [] : $this->matchOperationsData($tid, $selected));
         });
     }
 
@@ -354,7 +372,9 @@ final class TournamentCompetitionRepository
         array $entryIds,
         ?array $plan = null,
         ?string $expectedRuleId = null,
-        ?array $manualMatches = null
+        ?array $manualMatches = null,
+        ?array $advancedOptions = null,
+        ?array $replaceStage = null
     ): string {
 
         return $this->transaction(function () use (
@@ -366,13 +386,16 @@ final class TournamentCompetitionRepository
             $entryIds,
             $plan,
             $expectedRuleId,
-            $manualMatches
+            $manualMatches,
+            $advancedOptions,
+            $replaceStage
         ): string {
 
             $actor = $this->guard($tid, $uid);
             $this->sport($tid, $sid, $actor, true);
 
             $ruleId = null;
+            $advanced = $advancedOptions === null ? null : CompetitionPlan::build($format, $entryIds, $advancedOptions);
             if ($manualMatches !== null) {
 
                 if ($plan === null) {
@@ -441,6 +464,9 @@ final class TournamentCompetitionRepository
                     );
                 }
 
+            }
+
+            if ($plan !== null || $advanced !== null) {
                 // ใช้กติกาเวอร์ชันเดียวกับที่ผู้ใช้ตรวจสอบก่อนบันทึก
                 $currentRuleId = $this->query(
                     "SELECT rule_id
@@ -467,6 +493,20 @@ final class TournamentCompetitionRepository
                         409
                     );
                 }
+            }
+
+            $replaceOrder = null;
+            if ($replaceStage !== null) {
+                [$oldId, $oldName] = $replaceStage;
+                $old = $this->lockStage($tid, $sid, $oldId);
+                if (hash('sha256', $old['name']) !== $oldName) {
+                    throw new DomainException('รอบเดิมเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่', 409);
+                }
+                $replaceOrder = (int) $old['sort_order'];
+                $removed = $this->deleteDraftStage([$tid, $sid, $oldId]);
+                $this->audit($tid, $uid, 'tournament.stage.replaced', 'competition_stages', $oldId, [
+                    'stage' => $old, 'removed_rows' => $removed,
+                ]);
             }
 
             $exists = $this->query(
@@ -524,13 +564,13 @@ final class TournamentCompetitionRepository
             }
 
 
-            $order = (int) $this->query(
+            $order = $replaceOrder ?? ((int) $this->query(
                 "SELECT COALESCE(MAX(sort_order), 0)
                  FROM competition_stages
                  WHERE tournament_id = ?
                    AND tournament_sport_id = ?",
                 [$tid, $sid]
-            )->fetchColumn() + 1;
+            )->fetchColumn() + 1);
 
             $this->query(
                 "INSERT INTO competition_stages (
@@ -581,8 +621,40 @@ final class TournamentCompetitionRepository
                 );
             }
 
+            if ($advanced !== null) {
+                $this->saveAdvancedPlan($tid, $sid, $uid, $stageId, $ruleId, $format, $advanced);
+            }
+
             return $stageId;
         });
+    }
+
+    private function saveAdvancedPlan(string $tid, string $sid, string $uid, string $stage, string $rule, string $format, array $plan): void
+    {
+        $matchIds = [];
+        foreach ($plan['fixtures'] as $index => $fixture) {
+            $code = ($format === 'HEATS' ? 'HEAT' : 'KO') . "_{$stage}_" . ($fixture['label'] === 'THIRD' ? 'THIRD' : $index + 1);
+            $this->query('INSERT INTO matches (tournament_id, tournament_sport_id, stage_id, rule_id, match_code, round_no)
+                          VALUES (?, ?, ?, ?, ?, ?)', [$tid, $sid, $stage, $rule, $code, $fixture['round']]);
+            $mid = $matchIds[$index] = (string) $this->pdo->lastInsertId();
+            foreach ($fixture['slots'] as $slot => $participant) {
+                if ($participant === null) {
+                    continue;
+                }
+                if (isset($participant['entry'])) {
+                    $this->query('INSERT INTO match_participants (tournament_id, tournament_sport_id, stage_id, match_id, entry_id, slot_no, lane_label)
+                                  VALUES (?, ?, ?, ?, ?, ?, ?)', [$tid, $sid, $stage, $mid, $participant['entry'], $slot + 1, $participant['lane'] ?? null]);
+                } else {
+                    $this->query('INSERT INTO match_dependencies (tournament_id, tournament_sport_id, source_match_id, target_match_id, target_slot, source_outcome)
+                                  VALUES (?, ?, ?, ?, ?, ?)', [$tid, $sid, $matchIds[$participant['source']], $mid, $slot + 1, $participant['outcome']]);
+                }
+            }
+            $this->audit($tid, $uid, 'tournament.match.created', 'matches', $mid, ['stage_id' => $stage, 'rule_id' => $rule, 'fixture' => $fixture]);
+        }
+        $this->audit($tid, $uid, 'tournament.stage.plan.created', 'competition_stages', $stage, [
+            'format' => $format, 'rule_id' => $rule, 'match_count' => count($matchIds),
+            'seeds' => $plan['seeds'], 'bracket_slots' => $plan['bracket_slots'], 'byes' => $plan['byes'],
+        ]);
     }
 
     // 3. สร้างคู่แข่งขัน Round Robin แบบพบกันหมดหนึ่งครั้ง
@@ -881,7 +953,6 @@ final class TournamentCompetitionRepository
         $references = [
             ['match_results', 'd.match_id = m.match_id', 'มีผลหรือประวัติผลการแข่งขัน'],
             ['match_officials', 'd.match_id = m.match_id', 'มีการมอบหมายเจ้าหน้าที่'],
-            ['match_dependencies', '(d.source_match_id = m.match_id OR d.target_match_id = m.match_id)', 'มีความสัมพันธ์กับแมตช์อื่น'],
         ];
         if ($matches !== []) {
             foreach ($references as [$table, $join, $reason]) {
@@ -901,6 +972,22 @@ final class TournamentCompetitionRepository
 
         // ผู้เข้าร่วมแมตช์ต้องลบก่อนแมตช์และสมาชิกกลุ่มตามลำดับ FK และ Trigger
         $removed = [];
+        if ($matches !== []) {
+            $ids = array_column($matches, 'match_id');
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $dependencies = $this->query("SELECT source_match_id, target_match_id FROM match_dependencies
+                WHERE tournament_id = ? AND tournament_sport_id = ? AND (source_match_id IN ($in) OR target_match_id IN ($in)) FOR UPDATE",
+                [$context[0], $context[1], ...$ids, ...$ids])->fetchAll();
+            $local = array_fill_keys($ids, true);
+            foreach ($dependencies as $dependency) {
+                if (!isset($local[$dependency['source_match_id']], $local[$dependency['target_match_id']])) {
+                    throw new DomainException('ลบรอบไม่ได้ เพราะมีความสัมพันธ์กับแมตช์นอกรอบ', 409);
+                }
+            }
+            $removed['match_dependencies'] = $this->query("DELETE FROM match_dependencies WHERE tournament_id = ?
+                AND tournament_sport_id = ? AND source_match_id IN ($in) AND target_match_id IN ($in)",
+                [$context[0], $context[1], ...$ids, ...$ids])->rowCount();
+        }
         foreach (['match_participants', 'matches', 'group_entries', 'competition_groups', 'stage_entries', 'competition_stages'] as $table) {
             $removed[$table] = $this->query("DELETE FROM $table WHERE $scope", $context)->rowCount();
         }

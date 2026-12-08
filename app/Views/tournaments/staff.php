@@ -98,14 +98,15 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 id="staff-heading" class="text-page-title font-semibold text-foreground">จัดการทีมงาน</h1>
         <?php if ($canAdd): ?>
-            <button
-                type="button"
-                class="<?= e($primaryClass) ?> shrink-0"
-                data-dialog-open
-                aria-haspopup="dialog"
-                aria-controls="staff-add">
-                เพิ่มทีมงาน
-            </button>
+            <a href="<?= e(
+                            'staff-invitations.php?tournament_id='
+                                . rawurlencode($tournamentId)
+                        ) ?>"
+                class="<?= e($primaryClass) ?> shrink-0">
+
+                เชิญทีมงาน
+
+            </a>
         <?php endif; ?>
     </div>
 
@@ -588,40 +589,40 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                                                     <!-- ระงับ เปิดใช้งาน หรือคืนสมาชิก -->
                                                     <?php if ($canSuspend || $canEnable || $canRestore): ?>
 
-                                                            <?php
+                                                        <?php
 
-                                                            $statusActionTitle = match (true) {
-                                                                $canSuspend => 'ระงับสมาชิก',
-                                                                $canRestore => 'คืนสมาชิก',
-                                                                default => 'เปิดใช้งานสมาชิก',
-                                                            };
+                                                        $statusActionTitle = match (true) {
+                                                            $canSuspend => 'ระงับสมาชิก',
+                                                            $canRestore => 'คืนสมาชิก',
+                                                            default => 'เปิดใช้งานสมาชิก',
+                                                        };
 
-                                                            $statusActionDetail = match (true) {
-                                                                $canSuspend => 'สมาชิกจะเข้าโครงการไม่ได้ชั่วคราว',
-                                                                $canRestore => 'สมาชิกจะกลับเข้าสู่โครงการด้วยบทบาทเดิม',
-                                                                default => 'สมาชิกจะเข้าโครงการได้อีกครั้ง',
-                                                            };
+                                                        $statusActionDetail = match (true) {
+                                                            $canSuspend => 'สมาชิกจะเข้าโครงการไม่ได้ชั่วคราว',
+                                                            $canRestore => 'สมาชิกจะกลับเข้าสู่โครงการด้วยบทบาทเดิม',
+                                                            default => 'สมาชิกจะเข้าโครงการได้อีกครั้ง',
+                                                        };
 
-                                                            $statusActionLabel = match (true) {
-                                                                $canSuspend => 'ระงับสมาชิก',
-                                                                $canRestore => 'คืนสมาชิก',
-                                                                default => 'เปิดใช้งาน',
-                                                            };
+                                                        $statusActionLabel = match (true) {
+                                                            $canSuspend => 'ระงับสมาชิก',
+                                                            $canRestore => 'คืนสมาชิก',
+                                                            default => 'เปิดใช้งาน',
+                                                        };
 
-                                                            ?>
+                                                        ?>
 
-                                                            <form
-                                                                action="<?= e($formUrl) ?>"
-                                                                method="post"
+                                                        <form
+                                                            action="<?= e($formUrl) ?>"
+                                                            method="post"
 
-                                                                data-confirm-title="<?= e($statusActionTitle) ?>"
-                                                                data-confirm-message="<?= e($memberName) ?>"
-                                                                data-confirm-detail="<?= e($statusActionDetail) ?>"
-                                                                data-confirm-label="<?= e($statusActionLabel) ?>"
+                                                            data-confirm-title="<?= e($statusActionTitle) ?>"
+                                                            data-confirm-message="<?= e($memberName) ?>"
+                                                            data-confirm-detail="<?= e($statusActionDetail) ?>"
+                                                            data-confirm-label="<?= e($statusActionLabel) ?>"
 
-                                                                data-confirm-tone="<?= $canSuspend
-                                                                    ? 'warning'
-                                                                    : 'primary' ?>">
+                                                            data-confirm-tone="<?= $canSuspend
+                                                                                    ? 'warning'
+                                                                                    : 'primary' ?>">
 
                                                             <input type="hidden" name="csrf_token"
                                                                 value="<?= e($csrf) ?>">
@@ -932,9 +933,11 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
             'open_on_load' => $retryAdd,
 
             'render' => static function () use (
+
                 $retryAdd,
                 $error,
                 $retryEmail,
+                $tournamentId,
                 $retryRole,
                 $roles,
                 $formUrl,
@@ -950,39 +953,196 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                 </p>
             <?php endif; ?>
 
-            <form action="<?= e($formUrl) ?>" method="post" class="space-y-dialog-gap">
-                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
-                <input type="hidden" name="action" value="add_staff">
+            <form
+                id="staff-add-form"
+                action="<?= e($formUrl) ?>"
+                method="post"
+                data-search-url="<?= e(
+                                        'tournament-staff-search.php?tournament_id='
+                                            . rawurlencode($tournamentId)
+                                    ) ?>"
+                class="space-y-dialog-gap">
 
-                <label class="grid min-w-0 gap-2 text-menu font-medium text-foreground">
-                    อีเมลบัญชี
-                    <input
-                        type="email"
-                        name="email"
-                        value="<?= e($retryEmail) ?>"
-                        placeholder="example@email.com"
-                        maxlength="254"
-                        required
-                        autofocus
-                        class="<?= e($inputClass) ?>">
-                </label>
+                <input type="hidden"
+                    name="csrf_token"
+                    value="<?= e($csrf) ?>">
 
-                <label class="grid min-w-0 gap-2 text-menu font-medium text-foreground">
-                    บทบาท
-                    <select name="role_code" required class="<?= e($inputClass) ?>">
-                        <option value="">เลือกบทบาท</option>
-                        <?php foreach ($roles as $code => $label): ?>
-                            <option value="<?= e((string) $code) ?>" <?= $retryRole === (string) $code ? 'selected' : '' ?>>
-                                <?= e((string) $label) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
+                <input type="hidden"
+                    name="action"
+                    value="add_staff">
+
+                <input type="hidden"
+                    name="email"
+                    value="<?= e($retryEmail) ?>"
+                    data-staff-email>
+
+                <!-- Account Search -->
+
+                <div data-search-block class="space-y-3">
+
+                    <label class="grid gap-2 text-menu font-medium">
+
+                        ค้นหาบัญชีผู้ใช้
+
+                        <input type="search"
+                            data-staff-search
+                            maxlength="254"
+                            autocomplete="off"
+                            autofocus
+                            placeholder="ค้นหาจากชื่อหรืออีเมล"
+                            class="<?= e($inputClass) ?>">
+
+                    </label>
+
+                    <button type="button"
+                        data-search-button
+                        class="<?= e($secondaryClass) ?> w-full">
+
+                        <i class="fa-solid fa-magnifying-glass"
+                            aria-hidden="true"></i>
+
+                        ค้นหาบัญชี
+
+                    </button>
+
+                    <p data-search-message
+                        aria-live="polite"
+                        class="text-caption text-muted">
+
+                        ระบุชื่อหรืออีเมลอย่างน้อย 2 ตัวอักษร
+
+                    </p>
+
+                    <div data-search-results
+                        hidden
+                        class="max-h-60 overflow-auto rounded-card border border-border">
+                    </div>
+
+                </div>
+
+                <!-- Selected Account -->
+
+                <div data-selected-account
+                    hidden
+                    class="flex items-center gap-3 rounded-card border border-border p-3">
+
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+
+                        <i class="fa-solid fa-user"
+                            aria-hidden="true"></i>
+
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+
+                        <p data-selected-name
+                            class="wrap-break-word font-medium">
+                        </p>
+
+                        <p data-selected-email
+                            class="wrap-break-word text-caption text-muted">
+                        </p>
+
+                        <p class="text-caption text-success">
+                            เลือกบัญชีแล้ว
+                        </p>
+
+                    </div>
+
+                    <button type="button"
+                        data-change-account
+                        class="text-menu font-medium text-primary">
+
+                        เปลี่ยน
+
+                    </button>
+
+                </div>
+
+                <!-- Role Selection -->
+
+                <fieldset class="space-y-2">
+
+                    <legend class="mb-2 text-menu font-medium">
+                        บทบาทภายในโครงการ
+                    </legend>
+
+                    <?php
+
+                    $descriptions = [
+                        'SPORT_MANAGER' =>
+                        'จัดการกีฬาและการแข่งขันที่รับผิดชอบ',
+
+                        'MATCH_OFFICIAL' =>
+                        'บันทึกผลแมตช์ที่ได้รับมอบหมาย',
+
+                        'PUBLIC_RELATION' =>
+                        'จัดการข่าวประชาสัมพันธ์',
+                    ];
+
+                    ?>
+
+                    <?php foreach ($roles as $code => $label): ?>
+
+                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-border p-3 hover:bg-background">
+
+                            <input type="radio"
+                                name="role_code"
+                                required
+                                value="<?= e((string) $code) ?>"
+                                <?= $retryRole === $code
+                                    ? 'checked' : '' ?>
+                                class="mt-1 h-4 w-4 shrink-0 accent-primary">
+
+                            <span class="min-w-0">
+
+                                <span class="block text-menu font-medium">
+                                    <?= e($label) ?>
+                                </span>
+
+                                <span class="mt-1 block text-caption text-muted">
+                                    <?= e($descriptions[$code] ?? '') ?>
+                                </span>
+
+                            </span>
+
+                        </label>
+
+                    <?php endforeach; ?>
+
+                </fieldset>
+
+                <!-- Form Actions -->
 
                 <div class="flex flex-wrap justify-end gap-dialog-action pt-1">
-                    <button type="button" data-dialog-close class="<?= e($secondaryClass) ?>">ยกเลิก</button>
-                    <button type="submit" class="<?= e($primaryClass) ?>">เพิ่มทีมงาน</button>
+
+                    <button type="button"
+                        data-dialog-close
+                        class="<?= e($secondaryClass) ?>">
+
+                        ยกเลิก
+
+                    </button>
+
+                    <button type="submit"
+                        data-add-staff
+                        disabled
+                        class="<?= e($primaryClass) ?> disabled:cursor-not-allowed disabled:opacity-40">
+
+                        เพิ่มทีมงาน
+
+                    </button>
+
                 </div>
+
+                <noscript>
+
+                    <p class="text-menu text-warning">
+                        กรุณาเปิด JavaScript เพื่อค้นหาบัญชี
+                    </p>
+
+                </noscript>
+
             </form>
     <?php
             },
@@ -1028,5 +1188,16 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     ?>
 
     <script src="<?= e($dialogScriptUrl) ?>" defer></script>
+
+<?php endif; ?>
+
+<?php if ($canAdd): ?>
+
+    <script
+        src="assets/js/staff-search.js?v=<?= (int) filemtime(
+                                                BASE_PATH . '/public/assets/js/staff-search.js'
+                                            ) ?>"
+        defer>
+    </script>
 
 <?php endif; ?>

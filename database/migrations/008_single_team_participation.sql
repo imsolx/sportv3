@@ -5,10 +5,12 @@
 -- Business Rule:
 -- หนึ่งทีมต่อหนึ่งรายการแข่งขัน
 --
--- ต้องจัดการข้อมูลซ้ำก่อนติดตั้ง
+-- เลือกฐานข้อมูลเป้าหมายในคำสั่ง mysql ก่อนรันไฟล์นี้
+-- สำรองข้อมูลและตรวจให้คิวรีต่อไปนี้ไม่คืนแถวก่อนติดตั้ง:
+-- SELECT tournament_id, tournament_sport_id, team_id, COUNT(*) AS entries
+-- FROM team_sport_entries GROUP BY tournament_id, tournament_sport_id, team_id HAVING COUNT(*) > 1;
+-- ALTER TABLE มี implicit commit ให้รันแยกจาก transaction จัดการข้อมูล
 -- ==========================================
-
-USE sportv3;
 
 ALTER TABLE team_sport_entries
 ADD UNIQUE KEY uq_single_team_participation (

@@ -73,6 +73,50 @@ final class TournamentStaffService
     // 2. เพิ่มสมาชิก
     // ==========================================
 
+
+    /**
+     * ค้นหาบัญชีสำหรับเพิ่มเป็นทีมงาน
+     */
+    public function searchForCurrentUser(
+        string $tournamentId,
+        mixed $keyword
+    ): array {
+
+        $context = $this->getEditableContext(
+            $tournamentId
+        );
+
+        if (
+            !is_string($keyword)
+            || strlen($keyword) > 1016
+            || preg_match('//u', $keyword) !== 1
+        ) {
+            throw new DomainException(
+                'คำค้นไม่ถูกต้อง',
+                422
+            );
+        }
+
+        $keyword = trim($keyword);
+
+        $length = mb_strlen($keyword, 'UTF-8');
+
+        if ($length < 2 || $length > 254) {
+
+            throw new DomainException(
+                'กรุณาระบุคำค้น 2–254 ตัวอักษร',
+                422
+            );
+        }
+
+        return $this->staff->searchAvailableUsers(
+            (string) $context['tournament']['tournament_id'],
+            $context['user_id'],
+            $keyword
+        );
+    }
+
+
     public function addForCurrentUser(
         string $tournamentId,
         array $input

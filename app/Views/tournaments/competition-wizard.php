@@ -16,6 +16,7 @@ $steps = [
     'รูปแบบและทีม',
     'จัดการแข่งขัน',
     'ตรวจสอบแผน',
+    'ยืนยัน',
 ];
 ?>
 
@@ -46,9 +47,12 @@ $steps = [
         value=""
         data-manual-matches-json>
 
+    <input type="hidden" name="replace_stage" value="">
+    <input type="hidden" name="replace_name" value="">
+
     <!-- Step Indicator -->
 
-    <ol class="grid grid-cols-3 gap-2"
+    <ol class="grid grid-cols-4 gap-2"
         aria-label="ขั้นตอนการสร้างการแข่งขัน">
 
         <?php foreach ($steps as $i => $label): ?>
@@ -163,6 +167,15 @@ $steps = [
 
                 </label>
 
+                <?php foreach (['KNOCKOUT' => ['แพ้คัดออก', 'จัดสายและให้ผู้ชนะผ่านเข้ารอบ'], 'HEATS' => ['แบ่งชุดแข่งขัน', 'หลายทีมแข่งขันในชุดเดียวกัน']] as $mode => [$label, $description]): ?>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="mode" value="<?= e($mode) ?>" class="peer sr-only">
+                        <span class="block h-full rounded-card border border-border p-4 peer-checked:border-primary peer-checked:bg-primary-soft peer-focus-visible:outline-2 peer-focus-visible:outline-primary">
+                            <span class="block font-medium"><?= e($label) ?></span>
+                            <span class="mt-1 block text-caption text-muted"><?= e($description) ?></span>
+                        </span>
+                    </label>
+                <?php endforeach; ?>
             </div>
 
         </fieldset>
@@ -174,6 +187,11 @@ $steps = [
             <legend class="text-menu font-medium">
                 เลือกทีมแข่งขัน
             </legend>
+
+            <label class="block text-menu">
+                <span class="sr-only">ค้นหาทีม</span>
+                <input type="search" data-team-search placeholder="ค้นหาทีม" class="<?= e($input) ?>">
+            </label>
 
             <div class="flex flex-wrap items-center justify-between gap-2">
 
@@ -195,7 +213,7 @@ $steps = [
 
                 <?php foreach ($data['entries'] as $entry): ?>
 
-                    <label class="flex min-h-control cursor-pointer items-center gap-3 border-b border-border px-4 py-3 text-menu last:border-b-0 hover:bg-background">
+                    <label data-team-row class="flex min-h-control cursor-pointer items-center gap-3 border-b border-border px-4 py-3 text-menu last:border-b-0 hover:bg-background">
 
                         <input type="checkbox"
                             data-team-option
@@ -230,6 +248,38 @@ $steps = [
     <section data-step-panel="1"
         hidden
         class="space-y-4">
+
+        <div data-advanced-config hidden class="space-y-4">
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="grid gap-2 text-menu">วิธีจัดทีม
+                    <select data-advanced-draw class="<?= e($input) ?>">
+                        <option value="AUTO">จัดอัตโนมัติ</option>
+                        <option value="RANDOM">สุ่มจับฉลาก</option>
+                        <option value="MANUAL">จัดตำแหน่งด้วยตนเอง</option>
+                    </select>
+                </label>
+                <div data-heat-config class="grid grid-cols-2 gap-3" hidden>
+                    <label class="grid gap-2 text-menu">จำนวนชุด
+                        <input data-heat-count type="number" min="1" max="16" class="<?= e($input) ?>">
+                    </label>
+                    <label class="grid gap-2 text-menu">ตำแหน่งต่อชุด
+                        <input data-heat-size type="number" min="2" max="32" class="<?= e($input) ?>">
+                    </label>
+                </div>
+            </div>
+            <div data-knockout-config class="space-y-3" hidden>
+                <label class="flex items-center gap-2 text-menu"><input type="checkbox" data-third-place> ชิงอันดับ 3</label>
+                <div data-seed-controls class="space-y-2">
+                    <p class="text-menu font-medium">ทีมวาง (เลือกได้ตามลำดับ)</p>
+                    <div data-seed-list class="grid gap-2 sm:grid-cols-2"></div>
+                    <button type="button" data-seed-add class="<?= e($secondary) ?>">เพิ่มลำดับทีมวาง</button>
+                </div>
+            </div>
+            <button type="button" data-advanced-redraw hidden class="<?= e($secondary) ?>">สุ่มใหม่</button>
+            <div data-slot-editor class="grid gap-3 sm:grid-cols-2"></div>
+        </div>
+
+        <div data-round-robin-config class="space-y-4">
 
         <div class="grid gap-4 sm:grid-cols-2">
 
@@ -377,6 +427,7 @@ $steps = [
                         สร้างคู่ทั้งหมดอัตโนมัติ
                     </button>
 
+                    <button type="button" data-pair-cancel-edit hidden class="<?= e($secondary) ?>">ยกเลิกการแก้ไขคู่</button>
                     <button type="button"
                         data-pair-add
                         class="<?= e($primary) ?>">
@@ -419,6 +470,7 @@ $steps = [
         </div>
 
 
+        </div>
     </section>
 
 
@@ -448,7 +500,10 @@ $steps = [
 
         </div>
 
-        <div class="max-h-[42dvh] overflow-auto rounded-card border border-border"
+        <div data-bracket-preview hidden class="max-h-[42dvh] overflow-auto p-1" tabindex="0" aria-label="สายการแข่งขัน"></div>
+        <div data-roster-preview hidden class="grid gap-3 sm:grid-cols-2"></div>
+
+        <div data-preview-table class="max-h-[42dvh] overflow-auto rounded-card border border-border"
             tabindex="0"
             aria-label="ตัวอย่างคู่แข่งขัน">
 
@@ -475,6 +530,14 @@ $steps = [
 
     </section>
 
+    <section data-step-panel="3" hidden class="space-y-3">
+        <h3 class="text-section-title font-semibold">ยืนยันสร้างการแข่งขัน</h3>
+        <p data-confirm-summary class="text-menu text-muted"></p>
+        <label data-replace-confirm hidden class="items-start gap-2 text-menu text-warning">
+            <input type="checkbox" name="confirm_replace" value="1">
+            ยืนยันแทนที่รอบฉบับร่างเดิมด้วยแผนนี้
+        </label>
+    </section>
 
     <!-- Wizard Actions -->
 

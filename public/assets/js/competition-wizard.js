@@ -65,8 +65,32 @@
 
     let manualMatches = [];
     let pairPlanKey = "";
+    let editingPair = null;
+    const cancelPairEdit = find("[data-pair-cancel-edit]");
 
     let submitting = false;
+    let previewing = false;
+    let approvedPayload = "";
+    const advancedMode = () => ["KNOCKOUT", "HEATS"].includes(mode());
+    const search = find("[data-team-search]");
+    const seedList = find("[data-seed-list]");
+    const advancedDraw = find("[data-advanced-draw]");
+    const heatCount = find("[data-heat-count]");
+    const heatSize = find("[data-heat-size]");
+    const thirdPlace = find("[data-third-place]");
+    const slotEditor = find("[data-slot-editor]");
+    const bracket = find("[data-bracket-preview]");
+    let advancedKey = "";
+    let advancedOrder = [];
+    let advancedSlots = [];
+
+    function filterTeams() {
+        const query = search.value.trim().toLocaleLowerCase();
+        teams.forEach(team => {
+            team.closest("[data-team-row]").hidden = !team.dataset.teamName.toLocaleLowerCase().includes(query);
+        });
+    }
+    search.addEventListener("input", filterTeams);
 
     const selectedTeams = () => teams.filter((team) => team.checked);
     const selectedIds = () => selectedTeams().map((team) => team.value);
@@ -123,12 +147,14 @@
         });
 
         back.hidden = step === 0;
-        next.hidden = step === 2;
-        save.hidden = step !== 2;
-        save.disabled = step !== 2 || submitting;
-        pairRound.disabled = step !== 1 || pairingMethod.value !== "MANUAL";
+        next.hidden = step === 3;
+        save.hidden = step !== 3;
+        save.disabled = step !== 3 || submitting;
+        pairRound.disabled = step !== 1 || advancedMode() || pairingMethod.value !== "MANUAL";
+        heatCount.disabled = heatSize.disabled = mode() !== "HEATS";
 
         next.textContent = step === 1 ? "ตรวจสอบแผน" : "ถัดไป";
+        if (step === 3) find("[data-confirm-summary]").textContent = `${nameInput.value.trim()} · ${previewSummary.textContent}`;
     }
 
     // ==========================================
@@ -404,6 +430,7 @@
         const key = JSON.stringify(plan);
 
         if (pairPlanKey !== key) {
+            editingPair = null;
             pairPlanKey = key;
 
             manualMatches = plan.map(() => []);
@@ -503,7 +530,9 @@
         pairSummary.textContent =
             `กลุ่มนี้ ${matches.length}/${expected} คู่` + ` · ทั้งหมด ${manualTotal()}/${allExpected} คู่`;
 
-        pairAdd.disabled = expected === 0 || matches.length >= expected;
+        pairAdd.disabled = expected === 0 || (editingPair === null && matches.length >= expected);
+        pairAdd.textContent = editingPair === null ? "เพิ่มคู่แข่งขัน" : "บันทึกคู่แข่งขัน";
+        cancelPairEdit.hidden = editingPair === null;
 
         pairClear.disabled = matches.length === 0;
 
@@ -544,17 +573,30 @@
             );
 
             remove.type = "button";
+            const edit = element("button", "rounded-control px-3 py-2 text-menu text-primary hover:bg-nav-hover", "แก้ไข");
+            edit.type = "button";
+            edit.setAttribute("aria-label", "แก้ไขคู่ " + names.textContent);
+            edit.addEventListener("click", () => {
+                editingPair = originalIndex;
+                pairA.value = match.a;
+                pairB.value = match.b;
+                pairRound.value = String(match.round);
+                showError();
+                renderManualMatches();
+                pairRound.focus();
+            });
 
             remove.setAttribute("aria-label", "ลบคู่ " + names.textContent);
 
             remove.addEventListener("click", () => {
                 manualMatches[index].splice(originalIndex, 1);
+                editingPair = null;
 
                 showError();
                 renderManualMatches();
             });
 
-            row.append(roundLabel, names, remove);
+            row.append(roundLabel, names, edit, remove);
 
             pairList.append(row);
         });
@@ -570,6 +612,7 @@
     // เลือกกลุ่ม
 
     pairGroup.addEventListener("change", () => {
+        editingPair = null;
         showError();
         loadPairTeams();
         renderManualMatches();
@@ -590,14 +633,16 @@
             b: pairB.value,
         };
 
-        const error = pairError(group, matches, candidate);
+        const error = pairError(group, matches.filter((_, index) => index !== editingPair), candidate);
 
         if (error) {
             showError(error);
             return;
         }
 
-        matches.push(candidate);
+        if (editingPair === null) matches.push(candidate);
+        else matches[editingPair] = candidate;
+        editingPair = null;
 
         showError();
         renderManualMatches();
@@ -619,8 +664,15 @@
     // ล้างเฉพาะคู่ของกลุ่มที่เลือก
 
     pairClear.addEventListener("click", () => {
+        editingPair = null;
         manualMatches[currentPairGroup()] = [];
 
+        showError();
+        renderManualMatches();
+    });
+
+    cancelPairEdit.addEventListener("click", () => {
+        editingPair = null;
         showError();
         renderManualMatches();
     });
@@ -630,6 +682,11 @@
     function validateManualPairing() {
         if (pairingMethod.value !== "MANUAL") {
             return true;
+        }
+
+        if (editingPair !== null) {
+            showError("กรุณาบันทึกหรือยกเลิกการแก้ไขคู่แข่งขันก่อน");
+            return false;
         }
 
         if (manualMatches.length !== plan.length) {
@@ -731,9 +788,15 @@
     }
 
     function renderMatchPreview() {
+        bracket.hidden = true;
+        find("[data-preview-table]").hidden = false;
+        const roster = find("[data-roster-preview]");
+        roster.replaceChildren();
+        roster.hidden = false;
         matchPreview.replaceChildren();
 
         let count = 0;
+        let rounds = 0;
 
         plan.forEach((group, index) => {
             const matches =
@@ -741,7 +804,16 @@
                     ? [...manualMatches[index]].sort((a, b) => a.round - b.round)
                     : roundRobin(group);
 
+            const teamsInGroup = element("div", "rounded-card border border-border p-3 text-menu");
+            teamsInGroup.append(element("p", "font-semibold", plan.length === 1 ? "ทีมแข่งขัน" : groupName(index)));
+            teamsInGroup.append(element("p", "mt-1 text-muted", group.map(id => teamNames.get(id)).join(", ")));
+            if (group.length % 2 !== 0 && pairingMethod.value === "AUTO") {
+                teamsInGroup.append(element("p", "mt-1 text-caption text-muted", "แต่ละทีมพักหนึ่งรอบตามลำดับแข่งขัน"));
+            }
+            roster.append(teamsInGroup);
+
             matches.forEach((match) => {
+                rounds = Math.max(rounds, match.round);
                 const row = element("tr", "border-t border-border");
 
                 row.append(
@@ -763,14 +835,166 @@
         previewSummary.textContent =
             `${selectedIds().length} ทีม · ` +
             (plan.length > 1 ? `${plan.length} กลุ่ม · ` : "พบกันหมด · ") +
-            `${count} แมตช์`;
+            `${count} แมตช์ · ${rounds} รอบย่อย`;
+    }
+
+    function entrySelect(label, value, includeEmpty = true) {
+        const wrapper = element("label", "grid gap-1 text-menu", label);
+        const select = element("select", nameInput.className);
+        if (includeEmpty) select.append(new Option(mode() === "KNOCKOUT" ? "BYE / ว่าง" : "ว่าง", ""));
+        selectedIds().forEach(id => select.append(new Option(teamNames.get(id), id)));
+        select.value = value ?? "";
+        wrapper.append(select);
+        return [wrapper, select];
+    }
+
+    function setupAdvanced() {
+        const ids = selectedIds();
+        const key = JSON.stringify([mode(), ids]);
+        if (advancedKey !== key) {
+            advancedKey = key;
+            advancedDraw.value = "AUTO";
+            advancedOrder = [...ids];
+            heatCount.value = String(Math.ceil(ids.length / 8));
+            heatSize.value = String(Math.min(8, ids.length));
+            seedList.replaceChildren();
+            thirdPlace.checked = false;
+            thirdPlace.disabled = ids.length < 4;
+            renderAdvancedSlots();
+        }
+        find("[data-heat-config]").hidden = mode() !== "HEATS";
+        find("[data-knockout-config]").hidden = mode() !== "KNOCKOUT";
+    }
+
+    function renderAdvancedSlots() {
+        const draw = advancedDraw.value;
+        find("[data-advanced-redraw]").hidden = draw !== "RANDOM";
+        find("[data-seed-controls]").hidden = draw === "MANUAL";
+        slotEditor.replaceChildren();
+        const count = advancedOrder.length;
+        if (mode() === "KNOCKOUT") {
+            let ranks = [1, 2];
+            for (let size = 4; ranks.length < count; size *= 2) {
+                ranks = ranks.flatMap(rank => [rank, size + 1 - rank]);
+            }
+            advancedSlots = ranks.map(rank => advancedOrder[rank - 1] ?? null);
+        } else {
+            const heats = Number(heatCount.value);
+            const size = Number(heatSize.value);
+            advancedSlots = [];
+            if (!Number.isInteger(heats) || !Number.isInteger(size) || heats < 1 || heats > 16 || size < 2 || size > 32) return;
+            advancedSlots = Array(heats * size).fill(null);
+            advancedOrder.slice(0, advancedSlots.length).forEach((id, i) => {
+                advancedSlots[(i % heats) * size + Math.floor(i / heats)] = id;
+            });
+        }
+        if (draw !== "MANUAL") return;
+        const selects = [];
+        advancedSlots.forEach((id, index) => {
+            const size = Number(heatSize.value);
+            const label = mode() === "KNOCKOUT" ? `ตำแหน่ง ${index + 1}` : `ชุด ${Math.floor(index / size) + 1} · ช่อง ${index % size + 1}`;
+            const [wrapper, select] = entrySelect(label, id);
+            selects.push(select);
+            select.addEventListener("change", () => {
+                const nextId = select.value || null;
+                const previous = advancedSlots[index];
+                const other = nextId === null ? -1 : advancedSlots.indexOf(nextId);
+                if (other >= 0 && other !== index) {
+                    advancedSlots[other] = previous;
+                    selects[other].value = previous ?? "";
+                }
+                advancedSlots[index] = nextId;
+            });
+            slotEditor.append(wrapper);
+        });
+    }
+
+    advancedDraw.addEventListener("change", () => {
+        advancedOrder = advancedDraw.value === "RANDOM" ? shuffle(selectedIds()) : selectedIds();
+        renderAdvancedSlots();
+    });
+    find("[data-advanced-redraw]").addEventListener("click", () => {
+        advancedOrder = shuffle(selectedIds());
+        renderAdvancedSlots();
+    });
+    [heatCount, heatSize].forEach(control => control.addEventListener("input", renderAdvancedSlots));
+    find("[data-seed-add]").addEventListener("click", () => {
+        if (seedList.children.length >= selectedIds().length) return;
+        const [wrapper, select] = entrySelect(`ทีมวาง ${seedList.children.length + 1}`);
+        select.options[0].textContent = "ไม่กำหนด";
+        seedList.append(wrapper);
+    });
+
+    function advancedPayload() {
+        const options = {};
+        if (mode() === "KNOCKOUT") {
+            options.third = thirdPlace.checked;
+            if (advancedDraw.value === "MANUAL") options.slots = advancedSlots;
+            else options.seeds = [...seedList.querySelectorAll("select")].map(select => select.value).filter(Boolean);
+        } else {
+            options.limit = Number(heatSize.value);
+            options.heats = [];
+            if (options.limit >= 2 && options.limit <= 32) {
+                for (let i = 0; i < advancedSlots.length; i += options.limit) options.heats.push(advancedSlots.slice(i, i + options.limit));
+            }
+        }
+        return JSON.stringify({entries: advancedOrder, options});
+    }
+
+    async function previewAdvanced() {
+        const json = advancedPayload();
+        const body = new FormData(form);
+        body.set("plan_json", json);
+        body.set("action", "preview_advanced_plan");
+        const response = await fetch(form.getAttribute("action"), {method: "POST", body});
+        if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("โหลดแผนไม่ได้ กรุณาโหลดหน้าใหม่");
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "ตรวจสอบแผนไม่สำเร็จ");
+        if (json !== advancedPayload() || step !== 1 || !form.closest("dialog")?.open) return;
+        approvedPayload = json;
+        renderAdvancedPreview(result);
+        showStep(2);
+    }
+
+    function renderAdvancedPreview({fixtures, byes}) {
+        bracket.replaceChildren();
+        bracket.hidden = false;
+        find("[data-roster-preview]").hidden = true;
+        find("[data-preview-table]").hidden = true;
+        previewTitle.textContent = nameInput.value.trim();
+        const lastRound = Math.max(...fixtures.map(f => f.round));
+        previewSummary.textContent = `${selectedIds().length} ทีม · ${fixtures.length} แมตช์ · ${lastRound} รอบ`;
+        if (byes.length) bracket.append(element("p", "mb-3 text-menu text-muted", `ได้ BYE: ${byes.map(slot => teamNames.get(slot.entry)).join(", ")}`));
+        const columns = element("div", "flex w-max min-w-full gap-4");
+        const rounds = new Map();
+        fixtures.forEach((fixture, index) => {
+            const round = fixture.round;
+            if (!rounds.has(round)) {
+                const column = element("section", "w-56 space-y-3");
+                column.append(element("h4", "text-menu font-semibold", mode() === "HEATS" ? "ชุดแข่งขัน" : `รอบ ${round}`));
+                columns.append(column);
+                rounds.set(round, column);
+            }
+            const connection = mode() === "KNOCKOUT" && fixture.round < lastRound
+                ? " after:absolute after:left-full after:top-1/2 after:w-4 after:border-t after:border-border" : "";
+            const card = element("div", "relative rounded-card border border-border bg-surface p-3 text-menu" + connection);
+            const title = fixture.label === "THIRD" ? "ชิงอันดับ 3" : mode() === "HEATS" ? `ชุด ${index + 1}` : `คู่ ${index + 1}`;
+            card.append(element("p", "mb-2 font-semibold", title));
+            fixture.slots.filter(Boolean).forEach(slot => {
+                const name = slot.entry ? teamNames.get(slot.entry) : `${slot.outcome === "LOSER" ? "ผู้แพ้" : "ผู้ชนะ"}จากคู่ ${slot.source + 1}`;
+                card.append(element("p", "border-t border-border py-1", slot.lane ? `ช่อง ${slot.lane} · ${name}` : name));
+            });
+            rounds.get(round).append(card);
+        });
+        bracket.append(columns);
     }
 
     // ==========================================
     // 7. Next / Back
     // ==========================================
 
-    next.addEventListener("click", () => {
+    next.addEventListener("click", async () => {
+        if (previewing) return;
         showError();
 
         if (step === 0) {
@@ -792,13 +1016,26 @@
                 return;
             }
 
-            setupDraw();
+            find("[data-advanced-config]").hidden = !advancedMode();
+            find("[data-round-robin-config]").hidden = advancedMode();
+            if (advancedMode()) setupAdvanced();
+            else setupDraw();
             showStep(1);
         } else if (step === 1) {
+            if (advancedMode()) {
+                previewing = true;
+                next.disabled = true;
+                try { await previewAdvanced(); }
+                catch (error) { if (step === 1) showError(error.message); }
+                finally { previewing = false; next.disabled = false; }
+                return;
+            }
             if (!validatePlan()) return;
 
             renderMatchPreview();
             showStep(2);
+        } else if (step === 2) {
+            showStep(3);
         }
     });
 
@@ -813,13 +1050,20 @@
     // ==========================================
 
     form.addEventListener("submit", (event) => {
-        if (submitting || step !== 2 || !validatePlan()) {
+        if (submitting || step !== 3 || (advancedMode() ? approvedPayload !== advancedPayload() || !approvedPayload : !validatePlan())) {
             event.preventDefault();
             return;
         }
 
-        payload.value = JSON.stringify(plan);
-        manualPayload.value = pairingMethod.value === "MANUAL" ? JSON.stringify(manualMatches) : "";
+        if (find('[name="replace_stage"]').value && !find('[name="confirm_replace"]').checked) {
+            event.preventDefault();
+            showError("กรุณายืนยันแทนที่รอบฉบับร่างเดิม");
+            return;
+        }
+
+        find('[name="action"]').value = advancedMode() ? "create_advanced_plan" : "create_competition_plan";
+        payload.value = advancedMode() ? approvedPayload : JSON.stringify(plan);
+        manualPayload.value = !advancedMode() && pairingMethod.value === "MANUAL" ? JSON.stringify(manualMatches) : "";
 
         submitting = true;
 
@@ -839,8 +1083,11 @@
 
         plan = [];
         signature = "";
+        advancedKey = "";
+        approvedPayload = "";
         manualMatches = [];
         pairPlanKey = "";
+        editingPair = null;
 
         manualPanel.hidden = true;
 
@@ -849,7 +1096,22 @@
         });
 
         updateTeams();
+        filterTeams();
+        const replace = find("[data-replace-confirm]");
+        replace.hidden = true;
+        replace.querySelector("input").required = false;
         showStep(0);
+    });
+
+    document.querySelectorAll("[data-replace-stage]").forEach(button => {
+        button.addEventListener("click", () => {
+            find('[name="replace_stage"]').value = button.dataset.replaceStage;
+            find('[name="replace_name"]').value = button.dataset.replaceName;
+            nameInput.value = button.dataset.stageTitle;
+            const label = find("[data-replace-confirm]");
+            label.hidden = false;
+            // This confirmation is checked explicitly at submit so earlier steps can navigate freely.
+        });
     });
 
     window.addEventListener("pageshow", (event) => {
