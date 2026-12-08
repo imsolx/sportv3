@@ -40,10 +40,39 @@ $latestResult = $data['latest_result'];
 $resultLines = $data['result_lines'];
 
 $messages = $data['score_blocker_messages'];
+$shortMessages = [
+    'แมตช์ยังไม่อยู่ในสถานะที่พร้อมบันทึกผล' => 'แมตช์ยังไม่พร้อมบันทึกผล',
+    'โครงการอยู่ระหว่างจัดเตรียม สามารถดูตัวอย่างหน้าบันทึกผลได้เท่านั้น' => 'โครงการยังจัดเตรียมอยู่ · ดูอย่างเดียว',
+    'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น' => 'โหมดทดสอบบทบาท · ดูอย่างเดียว',
+];
+$messages = array_unique(array_map(
+    static fn (string $message): string => $shortMessages[$message] ?? $message,
+    $messages
+));
 
-$canPreview = $data['can_preview_score_form'];
 
-$isDemo = $data['is_demo_context'];
+$isDemo = ($data['is_demo_context'] ?? false) === true;
+
+$isPreview = ($data['is_role_preview'] ?? false) === true;
+
+$notice = (string) ($data['notice'] ?? '');
+
+$error = (string) ($data['error'] ?? '');
+
+$httpStatus = (int) ($data['http_status'] ?? 200);
+
+$conflict = ($data['conflict'] ?? false) === true;
+
+$formInput = is_array($data['form_input'] ?? null)
+
+    ? $data['form_input']
+
+    : null;
+
+$writeVersions = $data['write_versions'] ?? [];
+
+$csrfToken = (string) ($data['csrf_token'] ?? '');
+
 
 
 // ==========================================
@@ -204,11 +233,7 @@ $isTwoTeamScore =
 
     && $context['purpose'] === 'COMPETITION'
 
-    && in_array(
-        $context['stage_format'],
-        ['ROUND_ROBIN', 'KNOCKOUT'],
-        true
-    )
+    && $context['stage_format'] === 'ROUND_ROBIN'
 
     && count($participants) === 2
 
@@ -217,6 +242,114 @@ $isTwoTeamScore =
         (int) $p['slot_no'],
         $participants
     ) === [1, 2];
+
+
+// ==========================================
+// Score Write Permission
+// ==========================================
+
+$versionsValid =
+
+    is_string($writeVersions['match_version'] ?? null)
+
+    && is_string($writeVersions['result_id'] ?? null)
+
+    && is_string($writeVersions['result_version'] ?? null);
+
+
+// ตรวจ Version เดิมเมื่อเกิด Validation Error
+
+if ($httpStatus === 422 && $formInput !== null) {
+
+    foreach (
+        ['match_version', 'result_id', 'result_version']
+        as $key
+    ) {
+
+        if (
+            ($formInput['write_versions'][$key] ?? null)
+
+            !== ($writeVersions[$key] ?? null)
+        ) {
+
+            $versionsValid = false;
+
+            $conflict = true;
+        }
+    }
+}
+
+
+// อนุญาตให้กรอกคะแนนเฉพาะการแข่งขันจริง
+
+$canEdit =
+
+    $isTwoTeamScore
+
+    && !$isDemo
+
+    && !$isPreview
+
+    && !$conflict
+
+    && $versionsValid
+
+    && $csrfToken !== ''
+
+    && in_array($httpStatus, [200, 422], true)
+
+    && ($data['can_edit'] ?? false) === true;
+
+
+$canSave =
+
+    $canEdit
+
+    && ($data['can_save'] ?? false) === true;
+
+
+$canSubmit =
+
+    $canEdit
+
+    && ($data['can_submit'] ?? false) === true;
+
+
+$hasWriteForm = $canSave || $canSubmit;
+
+$canEdit = $hasWriteForm;
+
+
+// ==========================================
+// Restore Validation Input
+// ==========================================
+
+// คืนค่าคะแนนเมื่อ Validation Error เท่านั้น
+// ไม่ใช้คะแนนจาก Request เก่าทับ Snapshot ล่าสุด
+
+$restoreInput =
+
+    $httpStatus === 422
+
+    && $canEdit
+
+    && $formInput !== null;
+
+
+$postedScores = $restoreInput
+
+    ? ($formInput['scores'] ?? [])
+
+    : [];
+
+
+$resultNote = $restoreInput
+
+    ? (string) ($formInput['note'] ?? '')
+
+    : (string) ($latestResult['note'] ?? '');
+
+
 
 
 // ==========================================
@@ -229,7 +362,7 @@ $scoreInputClass = '
 
     border border-border bg-surface
 
-    px-2 py-3 text-center text-3xl
+    min-h-control px-3 py-2 text-center text-section-title
 
     font-semibold tabular-nums
 
@@ -254,12 +387,14 @@ $scoreInputClass = '
          7. Page Header
     =================================== -->
 
-    <header class="space-y-3">
+    <header class="flex flex-wrap-reverse items-center justify-between gap-x-4 gap-y-1">
+
+        <h1 class="text-page-title font-semibold">บันทึกผลการแข่งขัน</h1>
 
         <a
             href="<?= e($data['back_url']) ?>"
 
-            class="inline-flex items-center gap-2
+            class="inline-flex min-h-control items-center gap-2
                    text-menu text-muted
                    hover:text-primary">
 
@@ -272,26 +407,146 @@ $scoreInputClass = '
 
         </a>
 
-        <h1 class="text-page-title font-semibold">
-
-            บันทึกผลการแข่งขัน
-
-        </h1>
-
-        <p class="text-menu text-muted">
-
-            ระบุคะแนนและผลการแข่งขันของแต่ละทีม
-
-        </p>
-
     </header>
+
+
+
+    <!-- Result Flash Message -->
+
+    <?php if ($notice !== ''): ?>
+
+        <div role="status"
+            data-result-notice
+
+            class="flex items-start gap-3
+               rounded-card bg-success-soft
+               p-4 text-menu text-success">
+
+            <i class="fa-solid fa-circle-check
+                  mt-1 shrink-0"
+                aria-hidden="true"></i>
+
+            <p><?= e($notice) ?></p>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- Result Validation Error -->
+
+    <?php if ($error !== ''): ?>
+
+        <div role="alert"
+            data-result-error
+
+            class="flex items-start gap-3
+               rounded-card bg-danger-soft
+               p-4 text-menu text-danger">
+
+            <i class="fa-solid fa-circle-exclamation
+                  mt-1 shrink-0"
+                aria-hidden="true"></i>
+
+            <div class="min-w-0 space-y-2">
+
+                <p><?= e($error) ?></p>
+
+                <?php if ($conflict): ?>
+
+                    <a href="<?= e($data['form_url']) ?>"
+
+                        class="inline-flex items-center
+                           gap-2 font-medium underline">
+
+                        <i class="fa-solid fa-arrows-rotate"
+                            aria-hidden="true"></i>
+
+                        โหลดข้อมูลล่าสุด
+
+                    </a>
+
+                <?php endif; ?>
+
+            </div>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- Optimistic Locking Conflict -->
+
+    <?php if ($conflict && $formInput !== null): ?>
+
+        <details class="rounded-card border
+                    border-border p-4">
+
+            <summary class="cursor-pointer
+                        text-menu font-medium">
+
+                ดูคะแนนที่ส่งมาก่อนเกิดข้อขัดแย้ง
+
+            </summary>
+
+            <div class="mt-3 space-y-2 text-menu">
+
+                <p class="text-muted">
+
+                    คะแนนนี้ยังไม่ได้บันทึก
+
+                </p>
+
+                <?php foreach ($participants as $participant): ?>
+
+                    <?php
+
+                    $id = (string) $participant['participant_id'];
+
+                    $attemptedScore =
+                        $formInput['scores'][$id] ?? '';
+
+                    ?>
+
+                    <div class="flex justify-between gap-3">
+
+                        <span>
+                            <?= e($participant['team_name']) ?>
+                        </span>
+
+                        <span class="font-medium break-all">
+
+                            <?= e(
+                                $attemptedScore === ''
+                                    ? '–'
+                                    : (string) $attemptedScore
+                            ) ?>
+
+                        </span>
+
+                    </div>
+
+                <?php endforeach; ?>
+
+                <p class="whitespace-pre-wrap wrap-break-word">
+
+                    <?= e((string) ($formInput['note'] ?? '')) ?>
+
+                </p>
+
+            </div>
+
+        </details>
+
+    <?php endif; ?>
+
 
 
     <!-- ==================================
          8. Match Information
     =================================== -->
 
-    <section class="space-y-4">
+    <section class="space-y-2">
 
         <div class="flex flex-wrap items-start
                     justify-between gap-3">
@@ -387,7 +642,7 @@ $scoreInputClass = '
 
         <div class="flex items-start gap-3
                     rounded-card bg-warning-soft
-                    p-4 text-menu text-warning">
+                    px-4 py-3 text-menu text-warning">
 
             <i
                 class="fa-solid fa-circle-exclamation
@@ -410,488 +665,352 @@ $scoreInputClass = '
     <?php endif; ?>
 
 
-    <!-- ==================================
-         10. Scoreboard
-    =================================== -->
+    <?php if ($hasWriteForm): ?>
 
-    <section class="overflow-hidden rounded-panel
-                    border border-border bg-surface">
+        <form method="post"
 
-        <div class="flex flex-wrap items-center
-                    justify-between gap-2
-                    border-b border-border px-5 py-4">
+            action="<?= e($data['form_url']) ?>"
 
-            <h2 class="text-card-title font-semibold">
+            id="score-entry-form"
 
-                คะแนนการแข่งขัน
+            class="space-y-4">
 
-            </h2>
 
-            <span class="text-caption text-muted">
+            <!-- CSRF Protection -->
 
-                <?= e(
-                    $scoringLabels[$context['scoring_mode']]
-                        ?? $context['scoring_mode']
-                ) ?>
+            <input type="hidden"
 
-            </span>
+                name="csrf_token"
 
-        </div>
+                value="<?= e($csrfToken) ?>">
 
 
-        <?php if ($isTwoTeamScore): ?>
+            <!-- Optimistic Locking -->
 
-            <div class="grid grid-cols-2 gap-4
-                        p-4 sm:gap-8 sm:p-8">
+            <input type="hidden"
 
-                <?php foreach ($participants as $participant): ?>
+                name="match_version"
 
-                    <?php
+                value="<?= e($writeVersions['match_version']) ?>">
 
-                    $participantId = (string)
-                    $participant['participant_id'];
 
-                    $line = $linesByParticipant[$participantId] ?? null;
+            <input type="hidden"
 
-                    $score = $formatScore(
-                        $line['score_value'] ?? null
-                    );
+                name="result_id"
 
-                    $teamName = (string)
-                    $participant['team_name'];
+                value="<?= e($writeVersions['result_id']) ?>">
 
-                    $teamColor = (string) (
-                        $participant['color_hex']
-                        ?? '#64748b'
-                    );
 
-                    // จำกัดรูปแบบสีที่ใช้ใน CSS
-                    if (!preg_match(
-                        '/\A#[0-9a-fA-F]{6}\z/',
-                        $teamColor
-                    )) {
+            <input type="hidden"
 
-                        $teamColor = '#64748b';
-                    }
+                name="result_version"
 
-                    ?>
-
-                    <div class="flex min-w-0 flex-col
-                                items-center gap-3">
-
-                        <!-- Team Icon -->
-
-                        <div class="flex size-20
-                                    items-center justify-center
-                                    rounded-panel bg-background">
-
-                            <i
-                                class="fa-solid
-                                       fa-shield-halved
-                                       text-4xl"
-
-                                style="color: <?= e($teamColor) ?>"
-
-                                aria-hidden="true">
-                            </i>
-
-                        </div>
-
-
-                        <!-- Team Name -->
-
-                        <div class="min-w-0 text-center">
-
-                            <p class="text-caption text-muted">
-
-                                ทีม
-                                <?= e(
-                                    (string) $participant['slot_no']
-                                ) ?>
-
-                            </p>
-
-                            <h3 class="min-h-12 wrap-break-word
-                                       text-card-title
-                                       font-semibold">
-
-                                <?= e($teamName) ?>
-
-                            </h3>
-
-                        </div>
-
-
-                        <!-- Score Input: Preview Only -->
-
-                        <label
-                            for="score-<?= e($participantId) ?>"
-
-                            class="text-caption text-muted">
-
-                            คะแนน
-
-                        </label>
-
-                        <input
-
-                            id="score-<?= e($participantId) ?>"
-
-                            type="text"
-
-                            inputmode="decimal"
-
-                            maxlength="19"
-
-                            autocomplete="off"
-
-                            value="<?= e($score) ?>"
-
-                            placeholder="–"
-
-                            aria-label="<?= e(
-                                            'คะแนน ' . $teamName
-                                        ) ?>"
-
-                            <?php if (!$canPreview): ?>
-
-                            readonly
-
-                            <?php endif; ?>
-
-                            class="<?= e($scoreInputClass) ?>">
-
-                        <?php if ($line !== null): ?>
-
-                            <p class="text-caption text-muted">
-
-                                ผลเดิม:
-
-                                <?= e(
-                                    $outcomeLabels[$line['outcome']]
-                                        ?? $line['outcome']
-                                ) ?>
-
-                            </p>
-
-                        <?php endif; ?>
-
-                    </div>
-
-                <?php endforeach; ?>
-
-            </div>
-
-        <?php else: ?>
-
-            <!-- Unsupported or incomplete match -->
-
-            <div class="space-y-4 p-5">
-
-                <p class="text-menu text-muted">
-
-                    แมตช์นี้ยังไม่รองรับฟอร์มคะแนนแบบสองทีม
-                    หรือมีผู้เข้าแข่งขันไม่ครบ
-
-                </p>
-
-                <?php foreach ($participants as $participant): ?>
-
-                    <?php
-
-                    $line = $linesByParticipant[(string) $participant['participant_id']] ?? null;
-
-                    ?>
-
-                    <div class="flex items-center
-                                justify-between gap-3
-                                border-b border-border pb-3">
-
-                        <span class="min-w-0 text-menu">
-
-                            <?= e($participant['team_name']) ?>
-
-                        </span>
-
-                        <span class="shrink-0 font-semibold">
-
-                            <?= e(
-                                $formatScore(
-                                    $line['score_value'] ?? null
-                                ) ?: (
-                                    isset($line['score_value'])
-                                    ? '0'
-                                    : '–'
-                                )
-                            ) ?>
-
-                        </span>
-
-                    </div>
-
-                <?php endforeach; ?>
-
-            </div>
+                value="<?= e($writeVersions['result_version']) ?>">
 
         <?php endif; ?>
 
 
-        <!-- Scoring Rules -->
 
-        <div class="space-y-3 border-t
-                    border-border bg-background p-5">
+        <!-- ==================================
+         10. Scoreboard
+    =================================== -->
+
+        <section class="overflow-hidden rounded-panel
+                    border border-border bg-surface">
 
             <div class="flex flex-wrap items-center
-                        justify-between gap-2 text-menu">
+                    justify-between gap-2
+                    border-b border-border px-4 py-3">
 
-                <span class="text-muted">
+                <h2 class="text-card-title font-semibold">
 
-                    กติกาเวอร์ชัน
+                    คะแนนการแข่งขัน
 
-                </span>
+                </h2>
 
-                <span class="font-medium">
+                <span class="text-caption text-muted">
 
-                    <?= e((string) $context['version_no']) ?>
+                    <?= e(
+                        $scoringLabels[$context['scoring_mode']]
+                            ?? $context['scoring_mode']
+                    ) ?>
 
                 </span>
 
             </div>
 
-            <div class="flex flex-wrap items-center
-                        justify-between gap-2 text-menu">
 
-                <span class="text-muted">
+            <?php if ($isTwoTeamScore): ?>
 
-                    การตัดสินคะแนน
+                <div class="grid grid-cols-2 gap-3 p-4 sm:gap-4">
 
-                </span>
+                    <?php foreach ($participants as $participant): ?>
 
-                <span class="font-medium">
+                        <?php
 
-                    <?= (int) $context['lower_is_better'] === 1
+                        $participantId = (string)
+                        $participant['participant_id'];
 
-                        ? 'คะแนนต่ำกว่าได้เปรียบ'
+                        $line = $linesByParticipant[$participantId] ?? null;
 
-                        : 'คะแนนสูงกว่าได้เปรียบ' ?>
 
-                </span>
+                        $score = $restoreInput
 
-            </div>
+                            && array_key_exists(
+                                $participantId,
+                                $postedScores
+                            )
 
-            <div class="flex flex-wrap items-center
-                        justify-between gap-2 text-menu">
+                            ? (string) $postedScores[$participantId]
 
-                <span class="text-muted">
+                            : $formatScore(
+                                $line['score_value'] ?? null
+                            );
 
-                    ผลเสมอตามกติกา
 
-                </span>
+                        $teamName = (string)
+                        $participant['team_name'];
 
-                <span class="font-medium">
+                        $teamColor = (string) (
+                            $participant['color_hex']
+                            ?? '#64748b'
+                        );
 
-                    <?= (int) $context['allow_draw'] === 1
+                        // จำกัดรูปแบบสีที่ใช้ใน CSS
+                        if (!preg_match(
+                            '/\A#[0-9a-fA-F]{6}\z/',
+                            $teamColor
+                        )) {
 
-                        ? 'อนุญาต'
+                            $teamColor = '#64748b';
+                        }
 
-                        : 'ไม่อนุญาต' ?>
+                        ?>
 
-                </span>
+                        <div class="grid min-w-0 content-start gap-2 rounded-card border border-border p-3">
 
-            </div>
+                            <div class="flex min-w-0 items-center gap-2">
 
-            <?php if ($context['stage_format'] === 'KNOCKOUT'): ?>
+                                <div class="flex size-9 shrink-0 items-center justify-center rounded-control bg-background">
 
-                <p class="text-caption text-muted">
+                                    <i class="fa-solid fa-shield-halved text-icon-md"
+                                        style="color: <?= e($teamColor) ?>"
+                                        aria-hidden="true"></i>
+                                </div>
 
-                    การแข่งขันแบบแพ้คัดออก
-                    ต้องมีผู้ชนะสำหรับการเลื่อนรอบ
+                                <h3 class="min-w-0 wrap-break-word text-card-title font-semibold"><?= e($teamName) ?></h3>
+                            </div>
 
-                </p>
+
+                            <!-- Score Input -->
+
+                            <label
+                                for="score-<?= e($participantId) ?>"
+
+                                class="text-caption text-muted">
+
+                                คะแนน
+
+                            </label>
+
+                            <input
+
+                                id="score-<?= e($participantId) ?>"
+
+                                name="scores[<?= e($participantId) ?>]"
+
+                                type="text"
+
+                                inputmode="decimal"
+
+                                maxlength="19"
+
+                                autocomplete="off"
+
+                                value="<?= e($score) ?>"
+
+                                placeholder="–"
+
+                                aria-label="<?= e(
+                                                'คะแนน ' . $teamName
+                                            ) ?>"
+
+                                <?php if ($canEdit): ?>
+                                required
+                                <?php else: ?>
+                                readonly
+                                <?php endif; ?>
+
+                                class="<?= e($scoreInputClass) ?>">
+
+                            <?php if ($line !== null): ?>
+
+                                <p class="text-caption text-muted">
+
+                                    ผลล่าสุด:
+
+                                    <?= e(
+                                        $outcomeLabels[$line['outcome']]
+                                            ?? $line['outcome']
+                                    ) ?>
+
+                                </p>
+
+                            <?php endif; ?>
+
+                        </div>
+
+                    <?php endforeach; ?>
+
+                </div>
+
+            <?php else: ?>
+
+                <!-- Unsupported or incomplete match -->
+
+                <div class="space-y-3 p-4">
+
+                    <p class="text-menu text-muted">
+
+                        แมตช์นี้ยังใช้ฟอร์มคะแนนสองทีมไม่ได้
+
+                    </p>
+
+                    <?php foreach ($participants as $participant): ?>
+
+                        <?php
+
+                        $line = $linesByParticipant[(string) $participant['participant_id']] ?? null;
+
+                        ?>
+
+                        <div class="flex items-center
+                                justify-between gap-3
+                                border-b border-border pb-3">
+
+                            <span class="min-w-0 text-menu">
+
+                                <?= e($participant['team_name']) ?>
+
+                            </span>
+
+                            <span class="shrink-0 font-semibold">
+
+                                <?= e(
+                                    $formatScore(
+                                        $line['score_value'] ?? null
+                                    ) ?: (
+                                        isset($line['score_value'])
+                                        ? '0'
+                                        : '–'
+                                    )
+                                ) ?>
+
+                            </span>
+
+                        </div>
+
+                    <?php endforeach; ?>
+
+                </div>
 
             <?php endif; ?>
 
-        </div>
 
-    </section>
+            <div class="space-y-2 border-t border-border bg-background px-4 py-3 text-caption text-muted">
+                <dl class="flex flex-wrap gap-x-5 gap-y-2">
+                    <div class="flex items-baseline gap-1.5">
+                        <dt>กติกาเวอร์ชัน</dt>
+                        <dd class="font-medium text-foreground"><?= e((string) $context['version_no']) ?></dd>
+                    </div>
+                    <div class="flex items-baseline gap-1.5">
+                        <dt>การตัดสิน</dt>
+                        <dd class="font-medium text-foreground">
+                            <?= (int) $context['lower_is_better'] === 1 ? 'คะแนนต่ำกว่าชนะ' : 'คะแนนสูงกว่าชนะ' ?>
+                        </dd>
+                    </div>
+                    <div class="flex items-baseline gap-1.5">
+                        <dt>ผลเสมอ</dt>
+                        <dd class="font-medium text-foreground">
+                            <?= (int) $context['allow_draw'] === 1 ? 'อนุญาต' : 'ไม่อนุญาต' ?>
+                        </dd>
+                    </div>
+                </dl>
+                <?php if ($context['stage_format'] === 'KNOCKOUT'): ?>
+                    <p>รอบแพ้คัดออกต้องมีผู้ชนะเพื่อเลื่อนรอบ</p>
+                <?php endif; ?>
+            </div>
+        </section>
 
 
-    <!-- ==================================
+        <!-- ==================================
          11. Result Note
     =================================== -->
 
-    <section class="space-y-2">
+        <section class="space-y-2">
 
-        <label
-            for="result-note"
+            <label
+                for="result-note"
 
-            class="text-card-title font-semibold">
+                class="text-card-title font-semibold">
 
-            หมายเหตุผลการแข่งขัน
+                หมายเหตุผลการแข่งขัน
 
-        </label>
+            </label>
 
-        <textarea
-
-            id="result-note"
-
-            rows="3"
-
-            maxlength="1000"
-
-            placeholder="ระบุรายละเอียดเพิ่มเติม..."
-
-            <?php if (!$canPreview): ?>
-
-            readonly
-
-            <?php endif; ?>
-
-            class="w-full resize-y rounded-control
+            <textarea
+                id="result-note"
+                name="note"
+                rows="2"
+                maxlength="1000"
+                placeholder="ระบุรายละเอียดเพิ่มเติม..."
+                <?php if (!$canEdit): ?>
+                    readonly
+                <?php endif; ?>
+                class="min-h-control w-full resize-y rounded-control
                    border border-border bg-surface
                    p-3 text-body
                    placeholder:text-disabled
                    focus-visible:outline-2
                    focus-visible:outline-primary
-                   read-only:bg-background"><?= e(
-                                                (string) (
-                                                    $latestResult['note'] ?? ''
-                                                )
-                                            ) ?></textarea>
-
-    </section>
-
-
-    <!-- ==================================
-         12. Latest Result Revision
-    =================================== -->
-
-    <?php if ($latestResult !== null): ?>
-
-        <section class="space-y-2 rounded-card
-                        border border-border p-4">
-
-            <h2 class="text-card-title font-semibold">
-
-                ข้อมูลผลการแข่งขันล่าสุด
-
-            </h2>
-
-            <p class="text-menu text-muted">
-
-                Revision
-                <?= e(
-                    (string) $latestResult['revision_no']
-                ) ?>
-
-                · <?= e($resultStatusText) ?>
-
-            </p>
-
-            <?php if ($latestResult['submitted_at'] !== null): ?>
-
-                <p class="text-caption text-muted">
-
-                    ส่งตรวจสอบ:
-
-                    <?= e(
-                        $localDate(
-                            $latestResult['submitted_at']
-                        )
-                    ) ?>
-
-                </p>
-
-            <?php endif; ?>
-
-            <?php if ($latestResult['approved_at'] !== null): ?>
-
-                <p class="text-caption text-muted">
-
-                    เวลาที่เคยอนุมัติ:
-
-                    <?= e(
-                        $localDate(
-                            $latestResult['approved_at']
-                        )
-                    ) ?>
-
-                </p>
-
-            <?php endif; ?>
+                   read-only:bg-background"><?= e($resultNote) ?></textarea>
 
         </section>
 
-    <?php endif; ?>
 
+        <?php if ($latestResult !== null): ?>
+            <section class="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-card border border-border px-4 py-3 text-caption text-muted">
+                <h2 class="font-medium text-foreground">ผลล่าสุด</h2>
+                <span>Revision <?= e((string) $latestResult['revision_no']) ?></span>
+                <?php if ($latestResult['submitted_at'] !== null): ?>
+                    <span>ส่งตรวจสอบ <?= e($localDate($latestResult['submitted_at'])) ?></span>
+                <?php endif; ?>
+                <?php if ($latestResult['approved_at'] !== null): ?>
+                    <span>อนุมัติ <?= e($localDate($latestResult['approved_at'])) ?></span>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
 
-    <!-- ==================================
-         13. Action Buttons
-    =================================== -->
-
-    <!-- ยังไม่มี Form POST ใน Phase นี้ -->
-
-    <footer class="space-y-3 border-t
-                   border-border pt-4">
-
-        <div class="flex flex-wrap
-                    items-center justify-end gap-3">
-
-            <a
-
-                href="<?= e($data['back_url']) ?>"
-
-                class="inline-flex min-h-control
-                       items-center justify-center
-                       rounded-control border
-                       border-border px-4
-                       text-menu font-medium
-                       hover:bg-background">
-
-                กลับ
-
-            </a>
-
-            <button
-
-                type="button"
-
-                disabled
-
-                class="min-h-control cursor-not-allowed
-                       rounded-control border
-                       border-border bg-background
-                       px-4 text-menu font-medium
-                       text-disabled">
-
-                บันทึกร่าง
-
-            </button>
-
-            <button
-
-                type="button"
-
-                disabled
-
-                class="min-h-control cursor-not-allowed
-                       rounded-control bg-primary
-                       px-4 text-menu font-medium
-                       text-white opacity-40">
-
-                ส่งตรวจสอบ
-
-            </button>
-
-        </div>
-
-        <p class="text-right text-caption text-muted">
-
-            โหมดตัวอย่างหน้าบันทึกผล
-            ยังไม่สามารถบันทึกข้อมูลลงระบบได้
-
-        </p>
-
-    </footer>
-
+        <?php if ($hasWriteForm): ?>
+            <footer class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-border pt-4">
+                <?php if ($canSubmit): ?>
+                    <p class="me-auto text-caption text-muted">เมื่อส่งตรวจสอบแล้วจะแก้ไขคะแนนไม่ได้</p>
+                <?php endif; ?>
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    <button type="submit" name="action" value="save_draft"
+                        <?= $canSave ? '' : 'disabled' ?>
+                        class="min-h-control rounded-control border border-border px-4 text-menu font-medium
+                               <?= $canSave ? 'cursor-pointer bg-surface text-foreground hover:bg-background' : 'cursor-not-allowed bg-background text-disabled' ?>">
+                        บันทึกร่าง
+                    </button>
+                    <button type="submit" name="action" value="submit"
+                        <?= $canSubmit ? '' : 'disabled' ?>
+                        class="min-h-control rounded-control bg-primary px-4 text-menu font-medium text-white
+                               <?= $canSubmit ? 'cursor-pointer hover:bg-primary-hover' : 'cursor-not-allowed opacity-40' ?>">
+                        ส่งตรวจสอบ
+                    </button>
+                </div>
+            </footer>
+        </form>
+        <?php endif; ?>
 </section>

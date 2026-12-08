@@ -8,17 +8,21 @@ use App\Repositories\TournamentRepository;
 use App\Repositories\TournamentResultRepository;
 use DomainException;
 
+
 /**
- * Phase 3.8.1 — Result Management
+ * Phase 3.8.2 — Score Processing Management
  *
  * หน้าที่:
- * - ตรวจสอบผู้ใช้งานและสิทธิ์เข้าถึง
- * - ตรวจสอบรหัสอ้างอิง
+ * - ตรวจสอบ Session, Role และขอบเขตโครงการ
  * - อ่านข้อมูลสำหรับหน้าบันทึกผลการแข่งขัน
- * - เตรียมข้อความแจ้งเตือนสำหรับ View
+ * - ตรวจสอบคำสั่ง Save Draft และ Submit
+ * - ส่งข้อมูล Version ให้ Repository
+ * - ป้องกันการเขียนข้อมูลผ่าน Role Preview
  *
- * Read-only Foundation
+ * Repository รับผิดชอบ Assignment,
+ * Score Calculation, Transaction และ Audit Log
  */
+
 final class TournamentResultService
 {
     // ==========================================
@@ -116,12 +120,29 @@ final class TournamentResultService
             );
         }
 
+
+        // จำกัดขอบเขตของ Local Role Preview
+
+        if (
+            isset($_SESSION['role_preview'])
+
+            && (string) ($user['tournament_id'] ?? '')
+            !== $tid
+        ) {
+
+            throw new DomainException(
+                'ไม่มีสิทธิ์เข้าถึงโครงการนี้ในโหมดทดสอบบทบาท',
+                403
+            );
+        }
+
         $uid = (string) $user['user_id'];
 
         $tournament = $this->tournaments->findOneForUser(
             $tid,
             $uid
         );
+
 
         if ($tournament === null) {
 
@@ -242,7 +263,59 @@ final class TournamentResultService
 
         // เตรียมข้อมูลสำหรับ Endpoint และ View
 
+
+        // ==========================================
+        // Score Write Permission
+        // ==========================================
+
+        $isPreview = isset($_SESSION['role_preview']);
+
+        // เปิดการเขียนเฉพาะการแข่งขันจริง
+        // ที่ผ่าน Readiness และไม่ได้อยู่ใน Role Preview
+
+        $canWrite =
+
+            ($data['score_entry_ready'] ?? false) === true
+
+            && !$isPreview;
+
+        if ($isPreview) {
+
+            $messages[] =
+                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
+        }
+
+
+        // ==========================================
+        // Prepare Optimistic Locking Versions
+        // ==========================================
+
+        $latestResult = $data['latest_result'];
+
+        $writeVersions = [
+
+            'match_version' =>
+            (string) $matchContext['match_updated_at'],
+
+            'result_id' => $latestResult === null
+
+                ? '0'
+
+                : (string) $latestResult['result_id'],
+
+            'result_version' => $latestResult === null
+
+                ? ''
+
+                : (string) $latestResult['updated_at'],
+
+        ];
+
+
+        // เตรียมข้อมูลสำหรับ Endpoint และ View
+
         return array_merge(
+
 
             $data,
 
@@ -275,16 +348,238 @@ final class TournamentResultService
                 $data['score_entry_ready']
                     || $data['demo_context_ready'],
 
-                // Phase นี้ยังไม่เปิดการเขียนผลจริง
-                'can_edit' => false,
 
-                'can_save' => false,
+                // Score Processing Permission
 
-                'can_submit' => false,
+                'is_role_preview' => $isPreview,
+
+                'can_edit' => $canWrite,
+
+                'can_save' => $canWrite,
+
+                'can_submit' => $canWrite,
+
+                // Optimistic Locking Snapshot
+
+                'write_versions' => $writeVersions,
+
             ]
 
         );
     }
+
+
+    // ==========================================
+    // Save SCORE Draft / Submit Result
+    // ==========================================
+
+    public function saveScoreForCurrentUser(
+        mixed $tid,
+        mixed $sid,
+        mixed $mid,
+        array $input
+    ): array {
+
+        // ======================================
+        // 1. Validate Resource IDs
+        // ======================================
+
+        $tid = $this->id($tid);
+
+        $sid = $this->id($sid);
+
+        $mid = $this->id($mid);
+
+
+        // ======================================
+        // 2. Authentication & Authorization
+        // ======================================
+
+        $context = $this->context($tid);
+
+        $user = $context['user'];
+
+        // ห้ามเขียนข้อมูลใน Local Role Preview
+
+        if (isset($_SESSION['role_preview'])) {
+
+            throw new DomainException(
+                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
+                403
+            );
+        }
+
+        // ใช้ User ID จาก Session เท่านั้น
+
+        $uid = $this->id(
+            (string) $user['user_id']
+        );
+
+
+        // ======================================
+        // 3. Validate Action
+        // ======================================
+
+        $action = $input['action'] ?? null;
+
+        if (
+            !is_string($action)
+
+            || !in_array(
+                $action,
+                ['save_draft', 'submit'],
+                true
+            )
+        ) {
+
+            throw new DomainException(
+                'คำสั่งบันทึกผลการแข่งขันไม่ถูกต้อง',
+                422
+            );
+        }
+
+
+        // ======================================
+        // 4. Validate Version Input
+        // ======================================
+
+        $matchVersion =
+            $input['match_version'] ?? null;
+
+        $resultId =
+            $input['result_id'] ?? null;
+
+        $resultVersion =
+            $input['result_version'] ?? null;
+
+        if (
+            !is_string($matchVersion)
+
+            || !is_string($resultId)
+
+            || !is_string($resultVersion)
+        ) {
+
+            throw new DomainException(
+                'ข้อมูลเวอร์ชันผลการแข่งขันไม่ถูกต้อง',
+                422
+            );
+        }
+
+        // ใช้ Version เดิมจากฟอร์ม
+        // ห้ามแทนด้วย Version ล่าสุดโดยอัตโนมัติ
+
+        $expected = [
+
+            'match_version' => $matchVersion,
+
+            'result_id' => $resultId,
+
+            'result_version' => $resultVersion,
+
+        ];
+
+
+        // ======================================
+        // 5. Validate Score Input
+        // ======================================
+
+        $scores = $input['scores'] ?? null;
+
+        if (
+            !is_array($scores)
+            || count($scores) !== 2
+        ) {
+
+            throw new DomainException(
+                'กรุณากรอกคะแนนของผู้แข่งขันทั้งสองทีม',
+                422
+            );
+        }
+
+        // ตรวจชนิดข้อมูลเบื้องต้น
+        // ScoreCalculator จะตรวจ Participant ID,
+        // DECIMAL และกติกาจริงอีกครั้ง
+
+        foreach ($scores as $score) {
+
+            if (!is_string($score)) {
+
+                throw new DomainException(
+                    'รูปแบบคะแนนการแข่งขันไม่ถูกต้อง',
+                    422
+                );
+            }
+        }
+
+
+        // ======================================
+        // 6. Validate Note Input
+        // ======================================
+
+        $note = $input['note'] ?? null;
+
+        if (
+            $note !== null
+
+            && !is_string($note)
+        ) {
+
+            throw new DomainException(
+                'รูปแบบหมายเหตุผลการแข่งขันไม่ถูกต้อง',
+                422
+            );
+        }
+
+
+        // ======================================
+        // 7. Save Result Transaction
+        // ======================================
+
+        // Repository จะตรวจซ้ำทั้งหมด:
+        // - Permission และ Assignment
+        // - Tournament / Sport Status
+        // - Result Revision
+        // - Draft Ownership
+        // - Optimistic Locking
+        // - Scoring Rules
+        // - Transaction และ Audit Log
+
+        $result = $this->results->saveScore(
+
+            $tid,
+
+            $uid,
+
+            $sid,
+
+            $mid,
+
+            $action,
+
+            $expected,
+
+            $scores,
+
+            $note
+        );
+
+
+        // ======================================
+        // 8. Prepare Success Response
+        // ======================================
+
+        $result['message'] =
+
+            $result['status'] === 'SUBMITTED'
+
+            ? 'ส่งผลการแข่งขันเพื่อตรวจสอบสำเร็จ'
+
+            : 'บันทึกร่างผลการแข่งขันสำเร็จ';
+
+        return $result;
+    }
+
 
 
     // ==========================================

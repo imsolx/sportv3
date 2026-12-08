@@ -19,7 +19,10 @@ use App\Services\TournamentResultService;
  * - เตรียม Navigation และ Dashboard Layout
  * - จัดการ HTTP Error
  *
- * Phase นี้รองรับ GET เท่านั้น
+ * รองรับ GET สำหรับอ่านข้อมูลผลการแข่งขัน
+ * รองรับ POST สำหรับบันทึก Draft และ Submit
+ * ตรวจ Session, CSRF และ Role Preview
+ * รองรับ Flash Message และ Post/Redirect/Get
  */
 
 
@@ -36,11 +39,12 @@ header('Content-Type: text/html; charset=UTF-8');
 // 2. Request Method
 // ==========================================
 
+
 $method = $_SERVER['REQUEST_METHOD'] ?? '';
 
-if ($method !== 'GET') {
+if (!in_array($method, ['GET', 'POST'], true)) {
 
-    header('Allow: GET');
+    header('Allow: GET, POST');
 
     http_response_code(405);
 
@@ -48,15 +52,42 @@ if ($method !== 'GET') {
 }
 
 
+
 // ==========================================
 // 3. Request Parameters
 // ==========================================
+
 
 $tid = $_GET['tournament_id'] ?? null;
 
 $sid = $_GET['tournament_sport_id'] ?? null;
 
 $mid = $_GET['match_id'] ?? null;
+
+
+// ==========================================
+// Result Entry URL Builder
+// ==========================================
+
+$makeResultUrl = static function (
+    string $tournamentId,
+    string $sportId,
+    string $matchId
+): string {
+
+    return 'tournament-results.php?'
+
+        . http_build_query([
+
+            'tournament_id' => $tournamentId,
+
+            'tournament_sport_id' => $sportId,
+
+            'match_id' => $matchId,
+
+        ]);
+};
+
 
 
 // ==========================================
@@ -102,30 +133,338 @@ try {
     );
 
 
+
     // ======================================
-    // 7. Read Result Entry Context
+    // 7. Process Result Request
     // ======================================
 
+    $status = 200;
+
+    $error = '';
+
+    $conflict = false;
+
+    $noticeKey = 'tournament_result_notice';
+
+
+    // ======================================
+    // 7.1 POST — Save Draft / Submit
+    // ======================================
+
+    if ($method === 'POST') {
+
+        // ตรวจสอบบัญชีผู้ใช้งานจริง
+
+        $user = $auth->currentUser();
+
+        if ($user === null) {
+
+            throw new DomainException(
+                'กรุณาเข้าสู่ระบบ',
+                401
+            );
+        }
+
+
+        // ป้องกันการเขียนผ่าน Role Preview
+
+        if (isset($_SESSION['role_preview'])) {
+
+            throw new DomainException(
+                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
+                403
+            );
+        }
+
+
+        // ตรวจสอบขนาด Request
+
+        if (post_body_too_large()) {
+
+            throw new DomainException(
+                'ข้อมูลมีขนาดเกินกำหนด',
+                413
+            );
+        }
+
+
+        // ตรวจสอบ CSRF Token
+
+        $token = $_POST['csrf_token'] ?? null;
+
+        if (
+            !is_string($token)
+            || !csrf_valid($token)
+        ) {
+
+            throw new DomainException(
+                'คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่',
+                403
+            );
+        }
+
+
+        try {
+
+            // ส่งคำสั่งให้ Service
+            // ไม่เขียนฐานข้อมูลโดยตรงจาก Endpoint
+
+            $result = $service->saveScoreForCurrentUser(
+
+                $tid,
+
+                $sid,
+
+                $mid,
+
+                $_POST
+            );
+
+
+            // สร้าง URL หลัง Service ตรวจสอบ ID แล้ว
+
+            $redirectUrl = $makeResultUrl(
+
+                $tid,
+
+                $sid,
+
+                $mid
+            );
+
+
+            // Flash Message
+            // ผูกกับบัญชีและแมตช์ที่เพิ่งบันทึก
+
+            $_SESSION[$noticeKey] = [
+
+                'user_id' =>
+                (string) $user['user_id'],
+
+                'url' => $redirectUrl,
+
+                'message' => $result['message'],
+
+            ];
+
+
+            // ==================================
+            // Post / Redirect / Get
+            // ==================================
+
+            $clearOutput();
+
+            header(
+                'Location: ' . $redirectUrl,
+                true,
+                303
+            );
+
+            exit;
+        } catch (DomainException $e) {
+
+            if (
+                !in_array(
+                    $e->getCode(),
+                    [409, 422],
+                    true
+                )
+            ) {
+
+                throw $e;
+            }
+
+            // เก็บ Error เพื่อแสดงภายในหน้าเดิม
+
+            $status = $e->getCode();
+
+            $error = $e->getMessage();
+
+            $conflict = $status === 409;
+        }
+    }
+
+
+    // ======================================
+    // 7.2 GET / Validation Error
+    // ======================================
+
+    // อ่านบริบทล่าสุดหลังตรวจสิทธิ์ใหม่
+    // หากสิทธิ์ถูกถอน จะไม่แสดงข้อมูลแมตช์
+
     $data = $service->get(
+
         $tid,
+
         $sid,
+
         $mid
     );
+
 
 
     // ======================================
     // 8. Prepare Dashboard Data
     // ======================================
 
+
     $data['title'] = 'บันทึกผลการแข่งขัน';
 
     $data['notice'] = '';
 
+    // ยังไม่กำหนด Form Error ในจุดนี้
+    // เพราะ Header และ Sidebar เดิมจะซ่อนตัวเอง
+
     $data['error'] = '';
 
-    $data['http_status'] = 200;
+    $data['http_status'] = $status;
 
     $data['dashboard_navigation_enabled'] = true;
+
+    $data['csrf_token'] = csrf_token();
+
+    $data['conflict'] = $conflict;
+
+    $data['form_input'] = null;
+
+
+    // ======================================
+    // Restore Submitted Form Input
+    // ======================================
+
+    if (
+        $method === 'POST'
+        && in_array($status, [409, 422], true)
+    ) {
+
+        // เก็บเฉพาะคะแนนของ Participant
+        // ที่อยู่ในแมตช์นี้จริง
+
+        $postedScores = $_POST['scores'] ?? [];
+
+        $safeScores = [];
+
+        foreach ($data['participants'] as $participant) {
+
+            $participantId =
+                (string) $participant['participant_id'];
+
+            $value = is_array($postedScores)
+
+                ? ($postedScores[$participantId] ?? '')
+
+                : '';
+
+            $safeScores[$participantId] =
+
+                is_string($value)
+
+                && strlen($value) <= 64
+
+                && preg_match('//u', $value) === 1
+
+                ? $value
+
+                : '';
+        }
+
+
+        // เก็บหมายเหตุเพื่อให้ผู้ใช้แก้ไขต่อได้
+
+        $postedNote = $_POST['note'] ?? '';
+
+        $safeNote =
+
+            is_string($postedNote)
+
+            && strlen($postedNote) <= 4000
+
+            && preg_match('//u', $postedNote) === 1
+
+            ? $postedNote
+
+            : '';
+
+
+        // เก็บ Version ที่ผู้ใช้ส่งมาจริง
+        // ห้ามแทนด้วย Version ใหม่โดยอัตโนมัติ
+
+        $submittedVersions = [];
+
+        $versionsMatch = true;
+
+        foreach (
+            [
+                'match_version',
+                'result_id',
+                'result_version',
+            ] as $key
+        ) {
+
+            $value = $_POST[$key] ?? null;
+
+            $submittedVersions[$key] =
+
+                is_string($value)
+                && strlen($value) <= 32
+
+                ? $value
+
+                : '';
+
+            if (
+                !is_string($value)
+
+                || $value !== (
+                    $data['write_versions'][$key] ?? null
+                )
+            ) {
+
+                $versionsMatch = false;
+            }
+        }
+
+
+        $postedAction = $_POST['action'] ?? null;
+
+        $data['form_input'] = [
+
+            'scores' => $safeScores,
+
+            'note' => $safeNote,
+
+            'action' => in_array(
+                $postedAction,
+                ['save_draft', 'submit'],
+                true
+            )
+                ? $postedAction
+                : '',
+
+            'write_versions' => $submittedVersions,
+        ];
+
+
+        // ป้องกันการนำคะแนนเก่าไปบันทึก
+        // ทับข้อมูลล่าสุดโดยไม่ได้ตรวจสอบ
+
+        if (
+            $status === 409
+            || !$versionsMatch
+        ) {
+
+            $data['conflict'] = true;
+
+            $data['can_edit'] = false;
+
+            $data['can_save'] = false;
+
+            $data['can_submit'] = false;
+
+            $data['can_preview_score_form'] = false;
+        }
+    }
+
 
 
     // ใช้เมนูเดิมจนกว่า Result Navigation
@@ -182,20 +521,42 @@ try {
     // 10. Prepare Page URLs
     // ======================================
 
-    $formUrl = 'tournament-results.php?'
 
-        . http_build_query([
+    $formUrl = $makeResultUrl(
 
-            'tournament_id' =>
-            $data['tournament']['tournament_id'],
+        (string) $data['tournament']['tournament_id'],
 
-            'tournament_sport_id' =>
-            $data['selected_sport_id'],
+        (string) $data['selected_sport_id'],
 
-            'match_id' =>
-            $data['selected_match_id'],
+        (string) $data['selected_match_id']
+    );
 
-        ]);
+
+    // ======================================
+    // Consume Result Flash Message
+    // ======================================
+
+    $notice = $_SESSION[$noticeKey] ?? null;
+
+    if (
+        $method === 'GET'
+
+        && !isset($_SESSION['role_preview'])
+
+        && is_array($notice)
+
+        && ($notice['url'] ?? '') === $formUrl
+
+        && ($notice['user_id'] ?? '') ===
+        (string) $data['user']['user_id']
+    ) {
+
+        $data['notice'] =
+            (string) ($notice['message'] ?? '');
+
+        unset($_SESSION[$noticeKey]);
+    }
+
 
 
     $backUrl = 'tournament-competitions.php?'
@@ -237,12 +598,20 @@ try {
     require BASE_PATH
         . '/app/Views/components/dashboard-sidebar.php';
 
+
     $dashboardSidebar = (string) ob_get_clean();
+
+
+    // กำหนด Form Error หลัง Render
+    // Header และ Sidebar เรียบร้อยแล้ว
+
+    $data['error'] = $error;
 
 
     // ======================================
     // 13. Render Result Entry View
     // ======================================
+
 
     $viewPath = BASE_PATH
         . '/app/Views/tournaments/result-entry.php';
@@ -332,7 +701,7 @@ try {
 
     $html = (string) ob_get_clean();
 
-    http_response_code(200);
+    http_response_code($status);
 
     echo $html;
 
@@ -358,15 +727,17 @@ try {
 
     // รองรับเฉพาะ HTTP Error ที่กำหนด
 
+
     $code = in_array(
 
         $e->getCode(),
 
-        [403, 404, 409, 422],
+        [403, 404, 409, 413, 422],
 
         true
 
     ) ? $e->getCode() : 500;
+
 
 
     http_response_code($code);

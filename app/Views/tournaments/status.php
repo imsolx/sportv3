@@ -161,14 +161,7 @@ $blocked = $hasTournament
     : [];
 
 
-$blocked = $hasTournament
 
-    ? array_values(array_intersect(
-        ['PUBLISHED', 'ONGOING', 'COMPLETED'],
-        $data['blocked_targets'] ?? []
-    ))
-
-    : [];
 
 
 // ==========================================
