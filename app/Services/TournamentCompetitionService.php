@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Repositories\TournamentRepository;
 use App\Repositories\TournamentCompetitionRepository;
-use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
 use JsonException;
@@ -173,19 +172,59 @@ final class TournamentCompetitionService
         return ['id' => $id, 'name' => $name];
     }
 
+    private function schedulingInput(mixed $json): array
+    {
+        if (!is_string($json) || strlen($json) > 65536) {
+            throw new DomainException('ข้อมูลการจัดตารางไม่ถูกต้อง', 422);
+        }
+        try {
+            $input = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new DomainException('ไม่สามารถอ่านข้อมูลการจัดตารางได้', 422);
+        }
+        if (!is_array($input)) {
+            throw new DomainException('ข้อมูลการจัดตารางไม่ถูกต้อง', 422);
+        }
+        return $input;
+    }
+
+    public function matchSchedule(string $tid, ?string $sid, mixed $json, bool $preview): array
+    {
+        $context = $this->context($tid);
+        $input = $this->schedulingInput($json);
+        $duration = $input['duration'] ?? '';
+        $proposal = [
+            'local_start' => $this->localStartInput($input),
+            'duration_minutes' => $duration === '' ? null : CompetitionSchedule::minutes($duration, 1),
+            'venue_id' => $this->id($input['venue_id'] ?? null),
+        ];
+        return $this->competition->scheduleMatch(
+            $tid,
+            $this->id($sid),
+            (string) $context['user']['user_id'],
+            $this->id($input['match_id'] ?? null),
+            $this->matchVersion($input['expected_version'] ?? null),
+            $proposal,
+            $preview
+        );
+    }
+
+    private function localStartInput(array $input): string
+    {
+        $date = $input['schedule_date'] ?? null;
+        $time = $input['schedule_time'] ?? null;
+        if (!is_string($date) || !preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $date)
+            || !is_string($time) || !preg_match('/\A[0-2][0-9]:[0-5][0-9]\z/', $time)) {
+            throw new DomainException('กรุณาระบุวันและเวลาเริ่มแข่งขันแบบ 24 ชั่วโมง', 422);
+        }
+        return $date . 'T' . $time;
+    }
+
     public function matchBatch(string $tid, ?string $sid, mixed $json, bool $preview): array
     {
         $context = $this->context($tid);
         $sid = $this->id($sid);
-        if (!is_string($json) || strlen($json) > 65536) {
-            throw new DomainException('ข้อมูลหลายแมตช์ไม่ถูกต้อง', 422);
-        }
-        try {
-            $batch = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            throw new DomainException('ไม่สามารถอ่านข้อมูลหลายแมตช์ได้', 422);
-        }
-
+        $batch = $this->schedulingInput($json);
         $mode = $batch['mode'] ?? null;
         $matches = $batch['matches'] ?? null;
         if (!in_array($mode, ['schedule', 'assignment'], true) || !is_array($matches)
@@ -195,15 +234,10 @@ final class TournamentCompetitionService
 
         $schedule = $mode === 'schedule';
         if ($schedule) {
-            $firstStart = $batch['first_start'] ?? null;
-            // Generate wall-clock slots. The repository validates each local time in the tournament timezone.
-            $slot = is_string($firstStart) && preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\z/', $firstStart) === 1
-                ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $firstStart, new DateTimeZone('UTC')) : false;
-            $duration = $this->batchMinutes($batch['duration'] ?? null, 1, 1440);
-            $break = $this->batchMinutes($batch['break'] ?? null, 0, 1440);
-            if (!$slot || $slot->format('Y-m-d\TH:i') !== $firstStart) {
-                throw new DomainException('กรุณาระบุวันและเวลาเริ่มแมตช์แรก', 422);
-            }
+            $zone = new DateTimeZone($context['tournament']['timezone_name']);
+            $slot = CompetitionSchedule::localStart($this->localStartInput($batch), $zone);
+            $duration = CompetitionSchedule::minutes($batch['duration'] ?? null, 1);
+            $break = CompetitionSchedule::minutes($batch['break'] ?? null, 0);
             $venue = $this->id($batch['venue_id'] ?? null);
         } else {
             [$staff, $duty] = $this->official($batch['official'] ?? null);
@@ -220,9 +254,9 @@ final class TournamentCompetitionService
             }
             $seen[$id] = true;
             if ($schedule) {
-                $end = $slot->modify('+' . $duration . ' minutes');
-                $values = [$slot->format('Y-m-d\TH:i'), $end->format('Y-m-d\TH:i'), $venue];
-                $slot = $end->modify('+' . $break . ' minutes');
+                $end = CompetitionSchedule::endsAfter($slot, $duration * 60000000);
+                $values = ['start_utc' => $slot, 'end_utc' => $end, 'venue_id' => $venue, 'timezone' => $zone->getName()];
+                $slot = CompetitionSchedule::endsAfter($end, $break * 60000000);
             }
             $operations[] = compact('id', 'version', 'values');
         }
@@ -231,20 +265,13 @@ final class TournamentCompetitionService
         $results = $this->competition->manageMatches($tid, $sid, (string) $context['user']['user_id'], $action, $operations, $preview);
         if ($preview && $schedule) {
             foreach ($results as $index => &$result) {
-                [$result['start'], $result['end']] = $operations[$index]['values'];
+                $values = $operations[$index]['values'];
+                $result['start'] = $values['start_utc']->setTimezone($zone)->format('Y-m-d\TH:iP');
+                $result['end'] = $values['end_utc']->setTimezone($zone)->format('Y-m-d\TH:iP');
             }
             unset($result);
         }
         return $results;
-    }
-
-    private function batchMinutes(mixed $value, int $minimum, int $maximum): int
-    {
-        if (!is_string($value) || preg_match('/\A[0-9]{1,4}\z/', $value) !== 1
-            || (int) $value < $minimum || (int) $value > $maximum) {
-            throw new DomainException('ระบุระยะเวลาและเวลาพักเป็นจำนวนนาทีในช่วงที่กำหนด', 422);
-        }
-        return (int) $value;
     }
 
     /** @return array{message: string, stage_id?: string} */
@@ -265,7 +292,7 @@ final class TournamentCompetitionService
         $sid = $this->id($sid);
         $uid = (string) $context['user']['user_id'];
 
-        if (in_array($action, ['schedule_match', 'unschedule_match', 'assign_official', 'remove_official', 'swap_match_sides'], true)) {
+        if (in_array($action, ['unschedule_match', 'assign_official', 'remove_official', 'swap_match_sides'], true)) {
             return ['message' => $this->matchOperation($tid, $sid, $uid, $action, $input)];
         }
 
@@ -678,16 +705,7 @@ final class TournamentCompetitionService
         $mid = $this->id($input['match_id'] ?? null);
         $version = $this->matchVersion($input['expected_version'] ?? null);
         $values = [];
-        if ($action === 'schedule_match') {
-            $start = $input['starts_at'] ?? null;
-            $end = $input['ends_at'] ?? null;
-            foreach ([$start, $end] as $value) {
-                if (!is_string($value) || !preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\z/', $value)) {
-                    throw new DomainException('กรุณาระบุวันและเวลาแข่งขัน', 422);
-                }
-            }
-            $values = [$start, $end, $this->id($input['venue_id'] ?? null)];
-        } elseif ($action === 'assign_official' || $action === 'remove_official') {
+        if ($action === 'assign_official' || $action === 'remove_official') {
             $staff = $action === 'assign_official' ? $this->official($input['official'] ?? null) : [null, null];
             $old = $action === 'remove_official' || ($input['old_official'] ?? '') !== ''
                 ? $this->official($input['old_official'] ?? null) : [null, null];
@@ -695,7 +713,6 @@ final class TournamentCompetitionService
         }
         $this->competition->manageMatch($tid, $sid, $uid, $mid, $version, $action, $values);
         return match ($action) {
-            'schedule_match' => 'บันทึกตารางแข่งขันแล้ว',
             'unschedule_match' => 'ยกเลิกตารางแข่งขันแล้ว',
             'assign_official' => 'บันทึกการมอบหมายแล้ว',
             'remove_official' => 'นำการมอบหมายออกแล้ว',

@@ -1873,6 +1873,8 @@ CREATE TABLE `tournament_sports` (
   `category_label` varchar(100) DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `competition_status` enum('PREPARING','SCHEDULED','ONGOING','COMPLETED','CANCELLED') NOT NULL DEFAULT 'PREPARING',
+  `default_match_duration_minutes` smallint(5) unsigned DEFAULT NULL CHECK (`default_match_duration_minutes` between 1 and 1440),
+  `default_match_break_minutes` smallint(5) unsigned DEFAULT NULL CHECK (`default_match_break_minutes` between 0 and 1440),
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6),
   PRIMARY KEY (`tournament_sport_id`),

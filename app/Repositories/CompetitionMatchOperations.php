@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Services\CompetitionSchedule;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -412,6 +413,22 @@ trait CompetitionMatchOperations
         });
     }
 
+    public function scheduleMatch(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $mid,
+        string $version,
+        array $proposal,
+        bool $preview
+    ): array {
+        return $this->transaction(function () use ($tid, $sid, $uid, $mid, $version, $proposal, $preview): array {
+            $actor = $this->guard($tid, $uid);
+            $this->sport($tid, $sid, $actor, true);
+            return $this->applyMatchOperation($tid, $sid, $uid, $mid, $version, 'schedule_match', $proposal, $preview);
+        }, $preview);
+    }
+
     /**
      * @param list<array{id: string, version: string, values: array}> $operations
      * @return list<array{id: string, error: ?string}>
@@ -462,7 +479,7 @@ trait CompetitionMatchOperations
         array $values,
         bool $preview = false,
         bool $bulk = false
-    ): void {
+    ): ?array {
         $scope = [$tid, $sid, $mid];
         $match = $this->query(
             'SELECT * FROM matches WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ? FOR UPDATE',
@@ -479,17 +496,18 @@ trait CompetitionMatchOperations
 
         if ($action === 'swap_match_sides') {
             $this->swapRoundRobinSides($tid, $sid, $uid, $mid, (string) $match['stage_id']);
-            return;
+            return null;
         }
 
         if ($action === 'schedule_match' || $action === 'unschedule_match') {
             if ($bulk && ($match['status'] !== 'DRAFT' || $match['starts_at'] !== null || $match['ends_at'] !== null)) {
                 throw new DomainException('แมตช์นี้มีตารางแล้ว กรุณาแก้ไขทีละแมตช์', 409);
             }
-            $next = $action === 'schedule_match' ? $this->validateSchedule($tid, $mid, $values) : [null, null, null];
-            [$start, $end, $venue] = $next;
+            $proposal = $action === 'schedule_match' ? $this->validateSchedule($tid, $match, $values) : null;
+            [$start, $end, $venue] = $proposal['values'] ?? [null, null, null];
             $status = $start === null ? 'DRAFT' : 'SCHEDULED';
-            $this->query('UPDATE matches SET starts_at = ?, ends_at = ?, venue_id = ?, status = ?, updated_at = UTC_TIMESTAMP(6)
+            $this->query('UPDATE matches SET starts_at = ?, ends_at = ?, venue_id = ?, status = ?,
+                          updated_at = GREATEST(UTC_TIMESTAMP(6), TIMESTAMPADD(MICROSECOND, 1, updated_at))
                           WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ?',
                 [$start, $end, $venue, $status, ...$scope]);
             if (!$preview) {
@@ -498,7 +516,7 @@ trait CompetitionMatchOperations
                     'previous' => array_intersect_key($match, array_flip(['starts_at', 'ends_at', 'venue_id', 'status'])),
                 ]);
             }
-            return;
+            return $proposal['review'] ?? null;
         }
 
         [$staff, $duty, $oldStaff, $oldDuty] = $values;
@@ -538,6 +556,7 @@ trait CompetitionMatchOperations
             $this->audit($tid, $uid, 'tournament.match.' . $action, 'matches', $mid, ['staff_id' => $staff, 'duty' => $duty,
                 'previous_staff_id' => $oldStaff, 'previous_duty' => $oldDuty]);
         }
+        return null;
     }
 
     private function swapRoundRobinSides(string $tid, string $sid, string $uid, string $mid, string $stageId): void
@@ -577,19 +596,50 @@ trait CompetitionMatchOperations
         ]);
     }
 
-    private function validateSchedule(string $tid, string $mid, array $values): array
+    private function validateSchedule(string $tid, array $match, array $values): array
     {
-        [$startLocal, $endLocal, $venue] = $values;
+        $mid = (string) $match['match_id'];
         $tournament = $this->query('SELECT starts_on, ends_on, timezone_name FROM tournaments WHERE tournament_id = ?', [$tid])->fetch();
         $zone = new DateTimeZone($tournament['timezone_name']);
-        $utc = new DateTimeZone('UTC');
-        $times = [];
-        foreach ([$startLocal, $endLocal] as $value) {
-            $time = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, $zone);
-            if (!$time || $time->format('Y-m-d\TH:i') !== $value) {
-                throw new DomainException('วันหรือเวลาไม่ถูกต้อง', 422);
+        $before = null;
+        if (isset($values['local_start'])) {
+            $previousStart = $match['starts_at'] === null ? null : CompetitionSchedule::utc($match['starts_at']);
+            $previousEnd = $match['ends_at'] === null ? null : CompetitionSchedule::utc($match['ends_at']);
+            $startTime = $previousStart !== null && $previousStart->setTimezone($zone)->format('Y-m-d\TH:i') === $values['local_start']
+                ? $previousStart : CompetitionSchedule::localStart($values['local_start'], $zone);
+            $durationMicros = $values['duration_minutes'] === null
+                ? ($previousStart && $previousEnd ? CompetitionSchedule::elapsedMicros($previousStart, $previousEnd) : 0)
+                : $values['duration_minutes'] * 60000000;
+            if ($durationMicros <= 0) {
+                throw new DomainException('กรุณาระบุระยะเวลาจองต่อแมตช์', 422);
             }
-            $day = $time->format('Y-m-d');
+            $endTime = CompetitionSchedule::endsAfter($startTime, $durationMicros);
+            $venue = $values['venue_id'];
+            if ($previousStart && $previousEnd) {
+                $previousVenue = $this->query('SELECT name FROM venues WHERE tournament_id = ? AND venue_id = ?',
+                    [$tid, $match['venue_id']])->fetchColumn();
+                $before = $this->scheduleSummary(
+                    $previousStart, $previousEnd, $zone, $previousVenue === false ? '—' : $previousVenue
+                );
+            }
+        } elseif (isset($values['start_utc'])) {
+            if ($values['timezone'] !== $zone->getName()) {
+                throw new DomainException('เขตเวลาโครงการเปลี่ยนแปลง กรุณาโหลดหน้าใหม่', 409);
+            }
+            $startTime = $values['start_utc'];
+            $endTime = $values['end_utc'];
+            $venue = $values['venue_id'];
+        } else {
+            [$startLocal, $endLocal, $venue] = $values;
+            $startTime = CompetitionSchedule::localStart($startLocal, $zone);
+            $endTime = CompetitionSchedule::localStart($endLocal, $zone);
+        }
+        foreach ([$startTime, $endTime] as $time) {
+            $day = $time->setTimezone($zone)->format('Y-m-d');
+            if (!preg_match('/\A[1-9][0-9]{3}-\d{2}-\d{2}\z/', $day) || (int) $time->format('Y') > 9999
+                || (int) $time->format('Y') < 1000) {
+                throw new DomainException('วันแข่งขันอยู่นอกช่วงที่ระบบรองรับ', 422);
+            }
             if (($tournament['starts_on'] !== null && $day < $tournament['starts_on'])
                 || ($tournament['ends_on'] !== null && $day > $tournament['ends_on'])) {
                 $limit = $tournament['starts_on'] !== null && $day < $tournament['starts_on']
@@ -597,13 +647,15 @@ trait CompetitionMatchOperations
                     : 'เลือกไม่เกิน ' . $tournament['ends_on'];
                 throw new DomainException('วันแข่งขันอยู่นอกช่วงทัวร์นาเมนท์ กรุณา' . $limit, 422);
             }
-            $times[] = $time->setTimezone($utc)->format('Y-m-d H:i:s');
         }
-        [$start, $end] = $times;
-        if ($end <= $start) {
+        if ($endTime <= $startTime) {
             throw new DomainException('เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม', 422);
         }
-        if (!$this->query('SELECT 1 FROM venues WHERE tournament_id = ? AND venue_id = ? AND is_active = 1 FOR UPDATE', [$tid, $venue])->fetchColumn()) {
+        $start = $startTime->format('Y-m-d H:i:s.u');
+        $end = $endTime->format('Y-m-d H:i:s.u');
+        $venueName = $this->query('SELECT name FROM venues WHERE tournament_id = ? AND venue_id = ? AND is_active = 1 FOR UPDATE',
+            [$tid, $venue])->fetchColumn();
+        if ($venueName === false) {
             throw new DomainException('สนามแข่งขันไม่พร้อมใช้งานในทัวร์นาเมนท์นี้', 422);
         }
 
@@ -629,7 +681,20 @@ trait CompetitionMatchOperations
         foreach ($this->query('SELECT DISTINCT staff_id FROM match_officials WHERE match_id = ?', [$mid])->fetchAll(PDO::FETCH_COLUMN) as $staff) {
             $this->checkOfficialConflict($tid, $mid, $start, $end, (string) $staff);
         }
-        return [$start, $end, $venue];
+        return [
+            'values' => [$start, $end, $venue],
+            'review' => ['before' => $before, 'after' => $this->scheduleSummary($startTime, $endTime, $zone, $venueName)],
+        ];
+    }
+
+    private function scheduleSummary(DateTimeImmutable $start, DateTimeImmutable $end, DateTimeZone $zone, string $venue): array
+    {
+        return [
+            'start' => $start->setTimezone($zone)->format('Y-m-d\TH:i:s.uP'),
+            'end' => $end->setTimezone($zone)->format('Y-m-d\TH:i:s.uP'),
+            'duration_micros' => CompetitionSchedule::elapsedMicros($start, $end),
+            'venue' => $venue,
+        ];
     }
 
     private function checkOfficialConflict(string $tid, string $mid, string $start, string $end, string $staff): void

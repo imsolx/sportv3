@@ -17,6 +17,13 @@ $matchFields = static function (string $action) use ($csrf): void {
 };
 $duties = ['MANAGER' => 'ผู้จัดการ', 'REFEREE' => 'กรรมการ', 'SCORER' => 'ผู้บันทึกคะแนน', 'REVIEWER' => 'ผู้ตรวจสอบ', 'PR' => 'ประชาสัมพันธ์'];
 $canAddVenue = $data['role_code'] === 'OPERATION_ADMIN';
+$defaultDuration = (string) ($data['sport']['default_match_duration_minutes'] ?? '');
+$defaultBreak = (string) ($data['sport']['default_match_break_minutes'] ?? 0);
+$sportSettingsUrl = $canAddVenue && in_array('sports', array_column($data['dashboard_menus'], 'key'), true)
+    ? 'tournament-sport-settings.php?' . http_build_query([
+        'tournament_id' => $tournamentId, 'tournament_sport_id' => $data['selected_sport_id'],
+    ]) . '#scheduling-defaults'
+    : null;
 $startsOn = $data['tournament']['starts_on'];
 $endsOn = $data['tournament']['ends_on'];
 $filteredDay = $data['schedule_filters']['date'];
@@ -29,10 +36,10 @@ if ($endsOn !== null && $suggestedDay > $endsOn) {
 }
 $dateLimits = static function () use ($startsOn, $endsOn): void {
     if ($startsOn !== null) {
-        echo ' min="' . e($startsOn . 'T00:00') . '"';
+        echo ' min="' . e($startsOn) . '"';
     }
     if ($endsOn !== null) {
-        echo ' max="' . e($endsOn . 'T23:59') . '"';
+        echo ' max="' . e($endsOn) . '"';
     }
 };
 $dateRange = match (true) {
@@ -59,29 +66,41 @@ $dialog = [
     'show_close' => false, 'backdrop_close' => false,
     'render' => static function () use (
         $data, $formUrl, $matchFields, $input, $primary, $secondary, $duties, $canAddVenue, $assignmentsUrl,
-        $suggestedDay, $dateLimits, $scheduleWindow
+        $suggestedDay, $dateLimits, $scheduleWindow, $defaultDuration, $sportSettingsUrl, $zone
     ): void {
         ?>
         <div class="space-y-4">
             <p data-match-title class="text-menu font-medium"></p>
             <p data-match-pending hidden class="rounded-control bg-warning-soft p-3 text-menu text-warning">ยังทราบผู้เข้าแข่งขันไม่ครบ ต้องตรวจตารางซ้ำเมื่อทราบทีมทั้งสองฝั่ง</p>
             <h3 class="font-semibold">ตารางแข่งขัน</h3>
-                <form action="<?= e($formUrl) ?>" method="post" class="space-y-3">
-                    <?php $matchFields('schedule_match'); ?>
+                <form action="<?= e($formUrl) ?>" method="post" class="space-y-3"
+                    data-match-schedule-form data-timezone="<?= e($zone->getName()) ?>">
+                    <?php $matchFields('preview_match_schedule'); ?>
                     <?php $scheduleWindow('match-schedule-window'); ?>
-                    <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="grid gap-3 sm:grid-cols-3">
                         <label class="grid gap-1 text-menu">
-                            เริ่มแข่งขัน
-                            <input name="starts_at" type="datetime-local" required value="<?= e($suggestedDay . 'T09:00') ?>"
+                            วันที่แข่งขัน
+                            <input name="schedule_date" type="date" required value="<?= e($suggestedDay) ?>"
                                 aria-describedby="match-schedule-window" class="<?= e($input) ?>"<?php $dateLimits(); ?>>
                         </label>
                         <label class="grid gap-1 text-menu">
-                            สิ้นสุด
-                            <input name="ends_at" type="datetime-local" required value="<?= e($suggestedDay . 'T10:00') ?>"
-                                aria-describedby="match-schedule-window" class="<?= e($input) ?>"<?php $dateLimits(); ?>>
+                            เวลาเริ่ม (24 ชั่วโมง)
+                            <input name="schedule_time" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                                value="09:00" placeholder="HH:mm" class="<?= e($input) ?>">
+                        </label>
+                        <label class="grid gap-1 text-menu">
+                            ระยะเวลาจอง (นาที)
+                            <input name="duration" type="number" min="1" max="1440" step="1"
+                                value="<?= e($defaultDuration) ?>" placeholder="ระบุนาที" class="<?= e($input) ?>">
                         </label>
                     </div>
-                    <label class="grid gap-1 text-menu">สนาม
+                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-menu">
+                        <span>สิ้นสุด <output class="font-medium" data-schedule-end>—</output></span>
+                        <?php if ($sportSettingsUrl !== null): ?>
+                            <a href="<?= e($sportSettingsUrl) ?>" class="text-caption text-primary hover:underline">ตั้งค่าเริ่มต้นของกีฬา</a>
+                        <?php endif; ?>
+                    </div>
+                    <label class="grid gap-1 text-menu">สนามแข่งขัน
                         <select name="venue_id" data-schedule-venue required class="<?= e($input) ?>">
                             <option value=""><?= $data['venues'] === [] ? 'ยังไม่มีสนามที่เปิดใช้งาน' : 'เลือกสนาม' ?></option>
                             <?php foreach ($data['venues'] as $venue): ?>
@@ -92,12 +111,18 @@ $dialog = [
                     <p data-venue-empty class="text-caption text-muted" <?= $data['venues'] !== [] ? 'hidden' : '' ?>>
                         <?= $canAddVenue ? 'เพิ่มสนามเพื่อจัดตารางแมตช์นี้' : 'ให้ผู้จัดการโครงการเพิ่มสนามก่อนจัดตาราง' ?>
                     </p>
+                    <p data-schedule-error role="alert" class="text-menu text-danger" hidden></p>
+                    <div data-schedule-review role="status" class="space-y-1 rounded-control border border-border bg-background p-3 text-menu" hidden>
+                        <p data-schedule-before class="text-muted"></p>
+                        <p data-schedule-after class="font-medium"></p>
+                    </div>
                     <div class="flex flex-wrap gap-2">
                         <?php if ($canAddVenue): ?>
                             <button type="button" data-dialog-open data-add-schedule-venue aria-haspopup="dialog" aria-controls="venue-create"
                                 class="<?= e($secondary) ?>">เพิ่มสนาม</button>
                         <?php endif; ?>
-                        <button class="<?= e($primary) ?>" type="submit">บันทึกตาราง</button>
+                        <button class="<?= e($secondary) ?>" type="submit" data-schedule-preview>ตรวจตาราง</button>
+                        <button class="<?= e($primary) ?> disabled:opacity-50" type="button" data-schedule-save disabled>ยืนยันบันทึกตาราง</button>
                     </div>
                 </form>
             <form action="<?= e($formUrl) ?>" method="post" data-unschedule hidden

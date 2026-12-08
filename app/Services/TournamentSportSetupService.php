@@ -75,7 +75,8 @@ final class TournamentSportSetupService
         return $data + $context + [
             'can_edit' =>
             $context['tournament']['status'] === 'DRAFT'
-                && $data['sport']['competition_status'] === 'PREPARING',
+                && $data['sport']['competition_status'] === 'PREPARING'
+                && !isset($_SESSION['role_preview']),
         ];
     }
 
@@ -88,6 +89,24 @@ final class TournamentSportSetupService
         $context = $this->context($tid, $sid);
         $uid = (string) $context['user']['user_id'];
         $action = $input['action'] ?? null;
+
+        if ($action === 'save_scheduling_defaults') {
+            if (isset($_SESSION['role_preview'])) {
+                throw new DomainException('โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น', 403);
+            }
+            $version = $input['expected_sport_version'] ?? null;
+            if (!is_string($version) || !preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}\z/', $version)) {
+                throw new DomainException('กรุณาโหลดข้อมูลรายการกีฬาใหม่', 422);
+            }
+            $duration = $input['default_match_duration_minutes'] ?? null;
+            $break = $input['default_match_break_minutes'] ?? null;
+            $this->setup->updateSchedulingDefaults(
+                $tid, $sid, $uid, $version,
+                $duration === '' ? null : CompetitionSchedule::minutes($duration, 1),
+                $break === '' ? null : CompetitionSchedule::minutes($break, 0)
+            );
+            return 'บันทึกค่าเริ่มต้นการจัดตารางแล้ว';
+        }
 
         if ($action === 'assign_manager' || $action === 'remove_manager') {
 

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Services\CompetitionSchedule;
+
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
@@ -130,6 +132,13 @@ $showBatch = $canEdit && $scheduleRows !== [];
                         $match = $item['match'];
                         $mid = (string) $match['match_id'];
                         $end = $localDate($match['ends_at']);
+                        $startUtc = $start === '' ? null : CompetitionSchedule::utc($match['starts_at']);
+                        $endUtc = $end === '' ? null : CompetitionSchedule::utc($match['ends_at']);
+                        $durationMicros = $startUtc && $endUtc ? CompetitionSchedule::elapsedMicros($startUtc, $endUtc) : null;
+                        $durationLabel = $durationMicros > 0
+                            ? ($durationMicros % 60000000 === 0 ? '' : 'ประมาณ ')
+                                . rtrim(rtrim(number_format($durationMicros / 60000000, 2, '.', ''), '0'), '.') . ' นาที'
+                            : '';
                         $startDay = substr($start, 0, 10);
                         $endDay = substr($end, 0, 10);
                         $date = $start === '' ? '—' : $startDay . ($endDay !== '' && $endDay !== $startDay ? ' – ' . $endDay : '');
@@ -166,7 +175,12 @@ $showBatch = $canEdit && $scheduleRows !== [];
                                 <?php endif; ?>
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap"><?= e($date) ?></td>
-                            <td class="px-3 py-3 whitespace-nowrap"><?= e($time) ?></td>
+                            <td class="px-3 py-3 whitespace-nowrap">
+                                <?= e($time) ?>
+                                <?php if ($durationLabel !== ''): ?>
+                                    <span class="block text-caption text-muted"><?= e($durationLabel) ?></span>
+                                <?php endif; ?>
+                            </td>
                             <td class="px-3 py-3">
                                 <?= e($match['venue_name'] ?? '—') ?>
                                 <?php if ($match['venue_name'] !== null && !$preparation['venue']): ?>
@@ -195,9 +209,14 @@ $showBatch = $canEdit && $scheduleRows !== [];
                                         data-match-operations="<?= e(json_encode([
                                             'id' => $mid, 'title' => $stage['name'] . ' · รอบ ' . $match['round_no'],
                                             'version' => $match['updated_at'], 'venue' => (string) $match['venue_id'],
-                                            'start' => $start, 'end' => $end, 'staff' => $officialsByMatch[$mid] ?? [],
+                                            'start' => $start, 'end' => $end,
+                                            'startUtc' => $startUtc?->format('Y-m-d\TH:i:s.v\Z'),
+                                            'durationMicros' => $durationMicros,
+                                            'staff' => $officialsByMatch[$mid] ?? [],
                                             'pending' => $hasPendingSlots,
-                                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>">จัดตารางและเจ้าหน้าที่</button>
+                                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>">
+                                        <?= $preparation['scheduled'] ? 'เลื่อนเวลา / เจ้าหน้าที่' : 'จัดตารางและเจ้าหน้าที่' ?>
+                                    </button>
                                 <?php else: ?>
                                     <span class="text-caption text-muted"><?= $match['has_results'] ? 'มีประวัติผลแล้ว' : 'ดูอย่างเดียว' ?></span>
                                 <?php endif; ?>

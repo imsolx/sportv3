@@ -68,6 +68,36 @@ $modes = TournamentSportSetupService::MODES;
         </p>
     <?php endif; ?>
 
+    <section id="scheduling-defaults" class="space-y-3 rounded-card border border-border bg-surface p-4 sm:p-5">
+        <h2 class="text-section-title font-semibold">ค่าเริ่มต้นการจัดตาราง</h2>
+        <?php if ($canAdd): ?>
+            <form action="<?= e($url) ?>" method="post" class="space-y-3">
+                <input type="hidden" name="action" value="save_scheduling_defaults">
+                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                <input type="hidden" name="expected_sport_version" value="<?= e($sport['updated_at']) ?>">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <label class="grid gap-1 text-menu">
+                        ระยะเวลาจองต่อแมตช์ (นาที)
+                        <input type="number" min="1" max="1440" name="default_match_duration_minutes"
+                            value="<?= e((string) ($sport['default_match_duration_minutes'] ?? '')) ?>"
+                            placeholder="กรอกตอนจัดตาราง" class="<?= e($input) ?>">
+                    </label>
+                    <label class="grid gap-1 text-menu">
+                        เวลาพักระหว่างแมตช์ (นาที)
+                        <input type="number" min="0" max="1440" name="default_match_break_minutes"
+                            value="<?= e((string) ($sport['default_match_break_minutes'] ?? '')) ?>"
+                            placeholder="0" class="<?= e($input) ?>">
+                    </label>
+                </div>
+                <button type="submit" class="<?= e($primary) ?>">บันทึกค่าเริ่มต้นการจัดตาราง</button>
+            </form>
+        <?php else: ?>
+            <p class="text-menu">ระยะเวลาต่อแมตช์ <?= $sport['default_match_duration_minutes'] === null
+                ? 'ยังไม่ได้ตั้ง' : e((string) $sport['default_match_duration_minutes']) . ' นาที' ?>
+                · พัก <?= e((string) ($sport['default_match_break_minutes'] ?? 0)) ?> นาที</p>
+        <?php endif; ?>
+    </section>
+
     <!-- ผู้รับผิดชอบกีฬา -->
 
     <section class="space-y-4 rounded-card border border-border bg-surface p-4 sm:p-5">

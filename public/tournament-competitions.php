@@ -115,7 +115,10 @@ try {
         try {
 
             $action = $_POST['action'] ?? null;
-            if (in_array($action, ['preview_advanced_plan', 'preview_match_batch', 'save_match_batch', 'create_schedule_venue'], true)) {
+            if (in_array($action, [
+                'preview_advanced_plan', 'preview_match_batch', 'save_match_batch',
+                'preview_match_schedule', 'save_match_schedule', 'create_schedule_venue',
+            ], true)) {
                 $clearOutput();
                 header('Content-Type: application/json; charset=UTF-8');
                 try {
@@ -124,10 +127,11 @@ try {
                     } elseif ($action === 'create_schedule_venue') {
                         $payload = $service->addVenue($tid, $sid, $_POST);
                     } else {
-                        $batch = $_POST['batch_json'] ?? null;
-                        $preview = $action === 'preview_match_batch';
-                        $reviewKey = 'competition_match_batch_review';
-                        $signature = is_string($batch) ? hash('sha256', $tid . '/' . $sid . '/' . $batch) : null;
+                        $single = in_array($action, ['preview_match_schedule', 'save_match_schedule'], true);
+                        $input = $_POST[$single ? 'schedule_json' : 'batch_json'] ?? null;
+                        $preview = in_array($action, ['preview_match_schedule', 'preview_match_batch'], true);
+                        $reviewKey = $single ? 'competition_match_schedule_review' : 'competition_match_batch_review';
+                        $signature = is_string($input) ? hash('sha256', $tid . '/' . $sid . '/' . $input) : null;
                         $review = $_SESSION[$reviewKey] ?? null;
                         if (!$preview && (!is_array($review) || $review['signature'] !== $signature
                             || !is_string($_POST['preview_token'] ?? null)
@@ -135,18 +139,22 @@ try {
                             throw new DomainException('กรุณาตรวจตัวอย่างรายการนี้อีกครั้งก่อนยืนยัน', 409);
                         }
                         unset($_SESSION[$reviewKey]);
-                        $rows = $service->matchBatch($tid, $sid, $batch, $preview);
+                        $result = $single
+                            ? $service->matchSchedule($tid, $sid, $input, $preview)
+                            : $service->matchBatch($tid, $sid, $input, $preview);
                         if ($preview) {
-                            $token = array_filter(array_column($rows, 'error')) === []
+                            $token = ($single || array_filter(array_column($result, 'error')) === [])
                                 ? bin2hex(random_bytes(24)) : null;
                             if ($token !== null) {
                                 $_SESSION[$reviewKey] = ['signature' => $signature, 'token' => $token];
                             }
-                            $payload = ['rows' => $rows, 'token' => $token];
+                            $payload = [$single ? 'schedule' : 'rows' => $result, 'token' => $token];
                         } else {
                             $_SESSION[$noticeKey] = [
                                 'url' => $url,
-                                'message' => 'บันทึกสำเร็จ ' . count($rows) . ' แมตช์',
+                                'message' => $single
+                                    ? ($result['before'] === null ? 'บันทึกตารางแข่งขันแล้ว' : 'เลื่อนการแข่งขันแล้ว')
+                                    : 'บันทึกสำเร็จ ' . count($result) . ' แมตช์',
                             ];
                             $payload = ['redirect' => $url];
                         }

@@ -32,6 +32,24 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         console.log('PASS authenticated competition page and saved bracket');
 
         assert.match(await page.locator('body').innerText(), /Competition fixture/, 'Use only the synthetic fixture server');
+        const settingsUrl = sid => `${site}/tournament-sport-settings.php?tournament_id=${sid === 3 ? 2 : 1}&tournament_sport_id=${sid}`;
+        const settingsDuration = page.locator('[name="default_match_duration_minutes"]');
+        const settingsBreak = page.locator('[name="default_match_break_minutes"]');
+        async function saveDefaults(sid, duration, rest) {
+            await page.goto(settingsUrl(sid));
+            await settingsDuration.fill(duration);
+            await settingsBreak.fill(rest);
+            await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'บันทึกค่าเริ่มต้นการจัดตาราง' }).click()]);
+            await page.getByText('บันทึกค่าเริ่มต้นการจัดตารางแล้ว', { exact: true }).waitFor();
+            assert.equal(await settingsDuration.inputValue(), duration);
+            assert.equal(await settingsBreak.inputValue(), rest);
+        }
+        await page.goto(settingsUrl(2));
+        assert.equal(await settingsDuration.inputValue(), '40');
+        assert.equal(await settingsBreak.inputValue(), '7');
+        await saveDefaults(1, '30', '5');
+        await saveDefaults(3, '55', '12');
+        await page.goto(url);
         const wizard = page.locator('#competition-wizard');
         const open = async (type, name) => {
             await page.locator('button[aria-controls="stage-create"]:visible').first().click();
@@ -122,18 +140,32 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         const staffedBefore = await metric('มีเจ้าหน้าที่');
         await schedule.locator('[data-match-operations]').first().click();
         const operations = page.locator('#match-operations');
-        await operations.locator('[name="starts_at"]').fill('2030-03-02T09:00');
-        await operations.locator('[name="ends_at"]').fill('2030-03-02T10:00');
+        const singleForm = operations.locator('[data-match-schedule-form]');
+        async function setScheduleStart(form, date, time) {
+            await form.locator('[name="schedule_date"]').fill(date);
+            await form.locator('[name="schedule_time"]').fill(time);
+        }
+        async function saveSingle() {
+            await singleForm.getByRole('button', { name: 'ตรวจตาราง', exact: true }).click();
+            await singleForm.locator('[data-schedule-review]').waitFor();
+            await Promise.all([page.waitForNavigation(), singleForm.locator('[data-schedule-save]').click()]);
+        }
+        await setScheduleStart(singleForm, '2030-03-02', '09:00');
+        assert.equal(await singleForm.locator('[name="duration"]').inputValue(), '30');
+        assert.equal(await singleForm.locator('[data-schedule-end]').innerText(), '2030-03-02 09:30');
+        await singleForm.locator('[name="duration"]').fill('60');
+        assert.equal(await singleForm.locator('[data-schedule-end]').innerText(), '2030-03-02 10:00');
         await operations.getByRole('button', { name: 'เพิ่มสนาม', exact: true }).click();
         const venue = page.locator('#venue-create');
         const singleVenueName = `Browser Single Court ${stamp}`;
         await venue.locator('[name="name"]').fill(singleVenueName);
         await venue.getByRole('button', { name: 'เพิ่มสนาม', exact: true }).click();
         await operations.locator('[name="venue_id"] option:checked').filter({ hasText: singleVenueName }).waitFor({ state: 'attached' });
-        assert.equal(await operations.locator('[name="starts_at"]').inputValue(), '2030-03-02T09:00');
-        assert.equal(await operations.locator('[name="ends_at"]').inputValue(), '2030-03-02T10:00');
+        assert.equal(await singleForm.locator('[name="schedule_date"]').inputValue(), '2030-03-02');
+        assert.equal(await singleForm.locator('[name="schedule_time"]').inputValue(), '09:00');
+        assert.equal(await singleForm.locator('[data-schedule-end]').innerText(), '2030-03-02 10:00');
         await operations.locator('[name="venue_id"]').selectOption('1');
-        await Promise.all([page.waitForNavigation(), operations.getByRole('button', { name: 'บันทึกตาราง', exact: true }).click()]);
+        await saveSingle();
         assert.equal(page.url(), scheduleUrl.href);
         assert.match(await schedule.innerText(), /Court A/);
         assert.equal(await metric('จัดตารางแล้ว'), scheduledBefore + 1);
@@ -247,31 +279,38 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         const bulk = page.locator('#match-batch');
         await schedule.locator('[data-batch-all]').check();
         await schedule.getByRole('button', { name: 'จัดตารางหลายแมตช์' }).click();
-        const bulkFirstStart = bulk.locator('[name="first_start"]');
-        assert.equal(await bulkFirstStart.getAttribute('min'), '2030-03-01T00:00');
-        assert.equal(await bulkFirstStart.getAttribute('max'), '2030-03-02T23:59');
-        await bulkFirstStart.fill('2030-03-02T23:30');
+        const bulkDate = bulk.locator('[name="schedule_date"]');
+        assert.equal(await bulkDate.getAttribute('min'), '2030-03-01');
+        assert.equal(await bulkDate.getAttribute('max'), '2030-03-02');
+        assert.equal(await bulk.locator('[name="duration"]').inputValue(), '30');
+        assert.equal(await bulk.locator('[name="break"]').inputValue(), '5');
+        await setScheduleStart(bulk, '2030-03-01', '23:30');
         await bulk.locator('[name="venue_id"]').selectOption('1');
+        await bulk.getByRole('button', { name: 'ตรวจตัวอย่าง' }).click();
+        await bulk.getByText('ทุกแมตช์ผ่านการตรวจ พร้อมยืนยัน').waitFor();
+        assert.match(await bulk.locator('[data-batch-results]').innerText(), /2030-03-02 00:05 ถึง 2030-03-02 00:35/);
+        await setScheduleStart(bulk, '2030-03-02', '23:30');
         await bulk.getByRole('button', { name: 'ตรวจตัวอย่าง' }).click();
         await bulk.getByText(/วันแข่งขันอยู่นอกช่วงทัวร์นาเมนท์/).first().waitFor();
         assert.equal(await bulk.getByRole('button', { name: 'ยืนยันและบันทึก' }).isEnabled(), false);
-        await bulkFirstStart.fill('2030-03-03T08:00');
-        assert.match(await bulkFirstStart.evaluate(field => field.validationMessage), /ไม่เกิน 2030-03-02/);
-        await bulk.locator('[name="first_start"]').fill('2030-03-02T08:30');
+        await bulkDate.fill('2030-03-03');
+        assert.match(await bulkDate.evaluate(field => field.validationMessage), /ไม่เกิน 2030-03-02/);
+        await setScheduleStart(bulk, '2030-03-02', '08:30');
         await bulk.locator('[name="venue_id"]').selectOption('1');
         await bulk.getByRole('button', { name: 'ตรวจตัวอย่าง' }).click();
         await bulk.getByText('สนามถูกใช้ในช่วงเวลานี้แล้ว').waitFor();
         assert.equal(await bulk.getByRole('button', { name: 'ยืนยันและบันทึก' }).isEnabled(), false);
         assert.equal(await schedule.locator('[data-competition-match="SCHEDULED"]').count(), 0);
 
-        await bulk.locator('[name="first_start"]').fill('2030-03-02T16:30');
+        await setScheduleStart(bulk, '2030-03-02', '16:30');
         await bulk.locator('[name="break"]').fill('10');
         await bulk.getByRole('button', { name: 'เพิ่มสนาม', exact: true }).click();
         const venueName = `Browser Court ${stamp}`;
         await venue.locator('[name="name"]').fill(venueName);
         await venue.getByRole('button', { name: 'เพิ่มสนาม', exact: true }).click();
         await bulk.locator('[name="venue_id"] option:checked').filter({ hasText: venueName }).waitFor({ state: 'attached' });
-        assert.equal(await bulk.locator('[name="first_start"]').inputValue(), '2030-03-02T16:30');
+        assert.equal(await bulkDate.inputValue(), '2030-03-02');
+        assert.equal(await bulk.locator('[name="schedule_time"]').inputValue(), '16:30');
         assert.equal(await bulk.locator('[name="break"]').inputValue(), '10');
         await bulk.getByRole('button', { name: 'ตรวจตัวอย่าง' }).click();
         await bulk.getByText('ทุกแมตช์ผ่านการตรวจ พร้อมยืนยัน').waitFor();
@@ -335,33 +374,59 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         await page.screenshot({ path: img('lifecycle-blocked') });
         await scheduleFix.click();
         await schedule.locator('[data-match-operations]').click();
-        const startsAt = operations.locator('[name="starts_at"]');
-        const endsAt = operations.locator('[name="ends_at"]');
-        assert.equal(await startsAt.getAttribute('min'), '2030-04-01T00:00');
-        assert.equal(await endsAt.getAttribute('max'), '2030-04-02T23:59');
-        assert.ok(['2030-04-01T09:00', '2030-04-02T09:00'].includes(await startsAt.inputValue()));
+        const scheduleDate = singleForm.locator('[name="schedule_date"]');
+        const scheduleTime = singleForm.locator('[name="schedule_time"]');
+        const singleDuration = singleForm.locator('[name="duration"]');
+        const calculatedEnd = singleForm.locator('[data-schedule-end]');
+        assert.equal(await scheduleDate.getAttribute('min'), '2030-04-01');
+        assert.equal(await scheduleDate.getAttribute('max'), '2030-04-02');
+        assert.ok(['2030-04-01', '2030-04-02'].includes(await scheduleDate.inputValue()));
+        assert.equal(await singleDuration.inputValue(), '55');
         assert.match(await operations.locator('#match-schedule-window').innerText(), /2030-04-01 ถึง 2030-04-02.*Asia\/Bangkok/s);
         assert.match(await operations.getByRole('link', { name: 'แก้ไขช่วงวันที่โครงการ' }).getAttribute('href'), /tournament_id=2&edit=1$/);
         await page.screenshot({ path: img('schedule-date-range') });
-        await startsAt.fill('2030-04-02T14:15');
-        assert.equal(await endsAt.inputValue(), '2030-04-02T15:15');
-        await endsAt.fill('2030-04-02T16:00');
-        await startsAt.fill('2030-04-02T14:00');
-        assert.equal(await endsAt.inputValue(), '2030-04-02T16:00');
-        await startsAt.fill('2030-03-31T09:00');
-        assert.match(await startsAt.evaluate(field => field.validationMessage), /ตั้งแต่ 2030-04-01/);
-        await startsAt.fill('2030-04-01T09:00');
-        await endsAt.fill('2030-04-01T10:00');
+        await setScheduleStart(singleForm, '2030-04-01', '23:30');
+        await singleDuration.fill('120');
+        assert.equal(await calculatedEnd.innerText(), '2030-04-02 01:30');
+        await scheduleDate.fill('2030-03-31');
+        assert.match(await scheduleDate.evaluate(field => field.validationMessage), /ตั้งแต่ 2030-04-01/);
+        await setScheduleStart(singleForm, '2030-04-01', '09:00');
+        await singleDuration.fill('60');
         await operations.locator('[name="venue_id"]').selectOption({ label: 'Fixture lifecycle court' });
         const scheduleData = JSON.parse(await schedule.locator('[data-match-operations]').getAttribute('data-match-operations'));
         const courtId = await operations.locator('[name="venue_id"]').inputValue();
+        const proposed = {
+            match_id: scheduleData.id, expected_version: scheduleData.version, schedule_date: '2030-04-01',
+            schedule_time: '09:00', duration: '60', venue_id: courtId, ends_at: '2030-04-01T17:00',
+        };
         const outside = await page.request.post(lifecycleScheduleUrl, { form: {
-            csrf_token: token, action: 'schedule_match', match_id: scheduleData.id, expected_version: scheduleData.version,
-            starts_at: '2030-04-03T09:00', ends_at: '2030-04-03T10:00', venue_id: courtId,
+            csrf_token: token, action: 'preview_match_schedule',
+            schedule_json: JSON.stringify({ ...proposed, schedule_date: '2030-04-03' }),
         } });
         assert.equal(outside.status(), 422);
         assert.match(await outside.text(), /เลือกไม่เกิน 2030-04-02/);
-        await Promise.all([page.waitForNavigation(), operations.getByRole('button', { name: 'บันทึกตาราง', exact: true }).click()]);
+        const previewPost = { csrf_token: token, action: 'preview_match_schedule', schedule_json: JSON.stringify(proposed) };
+        const previewResponse = await page.request.post(lifecycleScheduleUrl, { form: previewPost });
+        assert.equal(previewResponse.status(), 200);
+        const previewBody = await previewResponse.json();
+        assert.match(previewBody.schedule.after.end, /T10:00:/);
+        const noSingleReview = await page.request.post(lifecycleScheduleUrl, {
+            form: { ...previewPost, action: 'save_match_schedule', preview_token: 'invalid' },
+        });
+        assert.equal(noSingleReview.status(), 409);
+        await saveSingle();
+        const staleSchedule = await page.request.post(lifecycleScheduleUrl, { form: previewPost });
+        assert.equal(staleSchedule.status(), 409);
+        await schedule.locator('[data-match-operations]').click();
+        assert.equal(await singleDuration.inputValue(), '60');
+        await scheduleTime.fill('09:30');
+        assert.equal(await calculatedEnd.innerText(), '2030-04-01 10:30');
+        await singleForm.getByRole('button', { name: 'ตรวจตาราง', exact: true }).click();
+        await singleForm.locator('[data-schedule-review]').waitFor();
+        assert.match(await singleForm.locator('[data-schedule-before]').innerText(), /09:00 ถึง 2030-04-01 10:00/);
+        assert.match(await singleForm.locator('[data-schedule-after]').innerText(), /09:30 ถึง 2030-04-01 10:30/);
+        await page.screenshot({ path: img('reschedule-preview') });
+        await Promise.all([page.waitForNavigation(), singleForm.getByRole('button', { name: 'ยืนยันเลื่อนการแข่งขัน' }).click()]);
         await schedule.locator('[data-match-operations]').click();
         await operations.locator('[name="official"]').selectOption('8:REFEREE');
         await Promise.all([page.waitForNavigation(), operations.getByRole('button', { name: 'บันทึกการมอบหมาย', exact: true }).click()]);
@@ -421,6 +486,9 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         const stale = await page.request.post(readinessUrl, { form: { ...statusPost, target_status: 'ONGOING' } });
         assert.equal(stale.status(), 409);
         assert.match(await stale.text(), /สถานะทัวร์นาเมนท์มีการเปลี่ยนแปลง/);
+        const afterPublish = await page.request.post(lifecycleScheduleUrl, { form: previewPost });
+        assert.equal(afterPublish.status(), 409);
+        assert.match(await afterPublish.text(), /ไม่สามารถจัดเตรียมการแข่งขันในสถานะปัจจุบัน/);
         await lifecycle.getByRole('button', { name: 'เริ่มการแข่งขัน', exact: true }).click();
         await Promise.all([page.waitForNavigation(), confirmation.getByRole('button', { name: 'เริ่มการแข่งขัน' }).click()]);
         assert.equal(page.url(), readinessUrl);

@@ -356,6 +356,39 @@ final class TournamentSportSetupRepository
     }
 
     // สร้างกติกาเวอร์ชันใหม่ ไม่เขียนทับประวัติ
+    public function updateSchedulingDefaults(
+        string $tid,
+        string $sid,
+        string $uid,
+        string $expectedVersion,
+        ?int $duration,
+        ?int $break
+    ): void {
+        $this->transaction(function () use ($tid, $sid, $uid, $expectedVersion, $duration, $break): void {
+            $sport = $this->guard($tid, $sid, $uid, true);
+            if ((int) $sport['is_active'] !== 1 || $sport['updated_at'] !== $expectedVersion) {
+                throw new DomainException('ข้อมูลรายการกีฬาเปลี่ยนแปลง กรุณาโหลดหน้าใหม่', 409);
+            }
+            $before = [
+                'default_match_duration_minutes' => $sport['default_match_duration_minutes'] === null
+                    ? null : (int) $sport['default_match_duration_minutes'],
+                'default_match_break_minutes' => $sport['default_match_break_minutes'] === null
+                    ? null : (int) $sport['default_match_break_minutes'],
+            ];
+            $after = ['default_match_duration_minutes' => $duration, 'default_match_break_minutes' => $break];
+            if ($before === $after) {
+                return;
+            }
+            $this->query(
+                'UPDATE tournament_sports SET default_match_duration_minutes = ?, default_match_break_minutes = ?,
+                     updated_at = GREATEST(UTC_TIMESTAMP(6), TIMESTAMPADD(MICROSECOND, 1, updated_at))
+                 WHERE tournament_id = ? AND tournament_sport_id = ?',
+                [$duration, $break, $tid, $sid]
+            );
+            $this->audit($tid, $uid, 'tournament.sport.schedule_defaults.updated', 'tournament_sports', $sid, $before, $after);
+        });
+    }
+
     public function createRule(
         string $tid,
         string $sid,

@@ -3,46 +3,13 @@
     const dialog = document.querySelector("#match-operations");
     if (!dialog) return;
 
-    const startsAt = dialog.querySelector('[name="starts_at"]');
-    const endsAt = dialog.querySelector('[name="ends_at"]');
-    let suggestEnd = false;
-
     function validateDateBounds(field) {
         field.setCustomValidity("");
         if (field.validity.rangeUnderflow) {
-            field.setCustomValidity(`เลือกวันที่ตั้งแต่ ${field.min.slice(0, 10)} เป็นต้นไป`);
+            field.setCustomValidity(`เลือกวันที่ตั้งแต่ ${field.min} เป็นต้นไป`);
         } else if (field.validity.rangeOverflow) {
-            field.setCustomValidity(`เลือกวันที่ไม่เกิน ${field.max.slice(0, 10)}`);
+            field.setCustomValidity(`เลือกวันที่ไม่เกิน ${field.max}`);
         }
-    }
-
-    function validateMatchTimes() {
-        validateDateBounds(startsAt);
-        validateDateBounds(endsAt);
-        if (startsAt.validity.valid && endsAt.validity.valid && endsAt.value <= startsAt.value) {
-            endsAt.setCustomValidity("เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม");
-        }
-    }
-
-    startsAt.addEventListener("input", () => {
-        validateDateBounds(startsAt);
-        if (suggestEnd && startsAt.value && startsAt.validity.valid) {
-            // Add an hour to the displayed wall-clock time, independently of the browser timezone.
-            const end = new Date(`${startsAt.value}Z`);
-            if (Number.isFinite(end.getTime())) {
-                end.setUTCMinutes(end.getUTCMinutes() + 60);
-                const suggested = end.toISOString().slice(0, 16);
-                endsAt.value = !endsAt.max || suggested <= endsAt.max ? suggested : "";
-            }
-        }
-        validateMatchTimes();
-    });
-    endsAt.addEventListener("input", () => {
-        suggestEnd = false;
-        validateMatchTimes();
-    });
-    for (const field of [startsAt, endsAt]) {
-        field.addEventListener("invalid", validateMatchTimes);
     }
 
     async function post(form, body) {
@@ -60,6 +27,142 @@
         element.textContent = message;
         element.hidden = message === "";
     }
+
+    function scheduleTimeLabel(value) {
+        const [date, time] = value.split("T");
+        const clock = time.replace(/[+-]\d{2}:\d{2}$/, "").replace(/\.0+$/, "").replace(/^([0-9:]{5}):00$/, "$1");
+        return `${date} ${clock}`;
+    }
+
+    const scheduleForm = dialog.querySelector("[data-match-schedule-form]");
+    const scheduleDate = scheduleForm.elements.schedule_date;
+    const scheduleTime = scheduleForm.elements.schedule_time;
+    const duration = scheduleForm.elements.duration;
+    const venue = scheduleForm.elements.venue_id;
+    const endOutput = scheduleForm.querySelector("[data-schedule-end]");
+    const schedulePreview = scheduleForm.querySelector("[data-schedule-preview]");
+    const scheduleSave = scheduleForm.querySelector("[data-schedule-save]");
+    const scheduleReview = scheduleForm.querySelector("[data-schedule-review]");
+    const scheduleError = scheduleForm.querySelector("[data-schedule-error]");
+    const localClock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: scheduleForm.dataset.timezone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "longOffset",
+    });
+    let currentMatch = null;
+    let scheduleToken = null;
+    let scheduleSnapshot = "";
+    let checkingSchedule = false;
+
+    function clockParts(instant) {
+        return Object.fromEntries(localClock.formatToParts(instant).map(part => [part.type, part.value]));
+    }
+
+    function wallTime(parts) {
+        return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+    }
+
+    function localStartInstant(wall) {
+        if (currentMatch?.start === wall && currentMatch.startUtc) return Date.parse(currentMatch.startUtc);
+        const timestamp = Date.parse(`${wall}Z`);
+        if (!Number.isFinite(timestamp)) return NaN;
+        const samples = [timestamp - 172800000, timestamp, timestamp + 172800000];
+        const offsets = new Set(samples.map(instant => clockParts(instant).timeZoneName));
+        const candidates = [...offsets].map(offset => {
+            if (offset === "GMT") return timestamp;
+            const [hours, minutes, seconds = 0] = offset.slice(4).split(":").map(Number);
+            const offsetMillis = (hours * 3600 + minutes * 60 + seconds) * 1000;
+            return timestamp - (offset.startsWith("GMT-") ? -offsetMillis : offsetMillis);
+        }).filter(instant => {
+            if (!Number.isFinite(instant)) return false;
+            const parts = clockParts(instant);
+            return wallTime(parts) === wall && parts.second === "00";
+        });
+        return candidates.length === 1 ? candidates[0] : NaN;
+    }
+
+    function resetScheduleReview() {
+        scheduleToken = null;
+        scheduleSnapshot = "";
+        scheduleSave.disabled = true;
+        scheduleReview.hidden = true;
+        showMessage(scheduleError, "");
+    }
+
+    function updateScheduleEnd() {
+        validateDateBounds(scheduleDate);
+        if (!scheduleDate.validity.valid || !scheduleTime.validity.valid || !duration.validity.valid) {
+            endOutput.textContent = "—";
+            return;
+        }
+        const start = localStartInstant(`${scheduleDate.value}T${scheduleTime.value}`);
+        const durationMicros = duration.value === "" ? currentMatch?.durationMicros : Number(duration.value) * 60000000;
+        if (!Number.isFinite(start) || !durationMicros) {
+            endOutput.textContent = Number.isFinite(start) ? "—" : "กรุณาตรวจสอบเวลาเริ่ม";
+            return;
+        }
+        const end = clockParts(start + durationMicros / 1000);
+        endOutput.textContent = wallTime(end).replace("T", " ") + (end.second === "00" ? "" : `:${end.second}`);
+    }
+
+    function schedulePayload() {
+        const fields = new FormData(scheduleForm);
+        fields.delete("csrf_token");
+        fields.delete("action");
+        return JSON.stringify(Object.fromEntries(fields));
+    }
+
+    function reviewLabel(summary) {
+        const minutes = new Intl.NumberFormat("th-TH", {maximumFractionDigits: 6}).format(summary.duration_micros / 60000000);
+        return `${scheduleTimeLabel(summary.start)} ถึง ${scheduleTimeLabel(summary.end)} · ${minutes} นาที · ${summary.venue}`;
+    }
+
+    function onScheduleChange() {
+        resetScheduleReview();
+        updateScheduleEnd();
+    }
+
+    scheduleDate.addEventListener("invalid", () => validateDateBounds(scheduleDate));
+    scheduleForm.addEventListener("input", onScheduleChange);
+    scheduleForm.addEventListener("change", onScheduleChange);
+    scheduleForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (checkingSchedule) return;
+        resetScheduleReview();
+        const snapshot = schedulePayload();
+        checkingSchedule = schedulePreview.disabled = true;
+        try {
+            const result = await post(scheduleForm, new URLSearchParams({
+                action: "preview_match_schedule", schedule_json: snapshot,
+            }));
+            if (!dialog.open || snapshot !== schedulePayload()) return;
+            const {before, after} = result.schedule;
+            scheduleForm.querySelector("[data-schedule-before]").textContent = before ? `ตารางเดิม ${reviewLabel(before)}` : "ยังไม่มีตารางเดิม";
+            scheduleForm.querySelector("[data-schedule-after]").textContent = `ตารางใหม่ ${reviewLabel(after)}`;
+            scheduleReview.hidden = false;
+            scheduleToken = result.token;
+            scheduleSnapshot = snapshot;
+        } catch (exception) {
+            if (snapshot === schedulePayload()) showMessage(scheduleError, exception.message);
+        } finally {
+            checkingSchedule = schedulePreview.disabled = false;
+            scheduleSave.disabled = !scheduleToken;
+        }
+    });
+    scheduleSave.addEventListener("click", async () => {
+        if (checkingSchedule || !scheduleToken || scheduleSnapshot !== schedulePayload()) return;
+        const body = new URLSearchParams({
+            action: "save_match_schedule", schedule_json: scheduleSnapshot, preview_token: scheduleToken,
+        });
+        scheduleSave.disabled = checkingSchedule = schedulePreview.disabled = true;
+        try {
+            const result = await post(scheduleForm, body);
+            window.location.assign(result.redirect);
+        } catch (exception) {
+            resetScheduleReview();
+            showMessage(scheduleError, exception.message);
+            checkingSchedule = schedulePreview.disabled = false;
+        }
+    });
 
     const venueDialog = document.querySelector("#venue-create");
     if (venueDialog) {
@@ -113,9 +216,9 @@
     }
 
     const batchForm = document.querySelector("[data-match-batch-form]");
-    const firstStart = batchForm?.querySelector('[name="first_start"]');
+    const batchDate = batchForm?.querySelector('[name="schedule_date"]');
     for (const event of ["input", "invalid"]) {
-        firstStart?.addEventListener(event, () => validateDateBounds(firstStart));
+        batchDate?.addEventListener(event, () => validateDateBounds(batchDate));
     }
     const choices = [...document.querySelectorAll("[data-batch-match]")];
     if (batchForm && choices.length) {
@@ -213,7 +316,7 @@
                     item.append(label);
                     if (row.start) {
                         const time = document.createElement("p");
-                        time.textContent = `${row.start.replace("T", " ")} ถึง ${row.end.replace("T", " ")}`;
+                        time.textContent = `${scheduleTimeLabel(row.start)} ถึง ${scheduleTimeLabel(row.end)}`;
                         item.append(time);
                     }
                     const status = document.createElement("p");
@@ -253,15 +356,22 @@
         button.addEventListener("click", () => {
             const match = JSON.parse(button.dataset.matchOperations);
             dialog.querySelectorAll("form").forEach(form => form.reset());
+            currentMatch = match;
             dialog.querySelectorAll('[name="match_id"]').forEach(input => { input.value = match.id; });
             dialog.querySelectorAll('[name="expected_version"]').forEach(input => { input.value = match.version; });
-            dialog.querySelector('[name="venue_id"]').value = match.venue;
-            suggestEnd = !match.start && !match.end;
-            if (!suggestEnd) {
-                startsAt.value = match.start;
-                endsAt.value = match.end;
+            venue.value = match.venue;
+            const alreadyScheduled = match.durationMicros > 0;
+            if (match.start) {
+                [scheduleDate.value, scheduleTime.value] = match.start.split("T");
             }
-            validateMatchTimes();
+            if (alreadyScheduled) {
+                duration.value = match.durationMicros % 60000000 === 0 && match.durationMicros <= 1440 * 60000000
+                    ? String(match.durationMicros / 60000000) : "";
+            }
+            duration.required = !alreadyScheduled;
+            duration.placeholder = alreadyScheduled ? "ใช้ระยะเวลาเดิม" : "ระบุนาที";
+            scheduleSave.textContent = alreadyScheduled ? "ยืนยันเลื่อนการแข่งขัน" : "ยืนยันบันทึกตาราง";
+            onScheduleChange();
             dialog.querySelector("[data-match-title]").textContent = match.title;
             dialog.querySelector("[data-match-pending]").hidden = !match.pending;
             dialog.querySelector("[data-unschedule]").hidden = !match.start;

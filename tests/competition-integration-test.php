@@ -3,14 +3,18 @@
 declare(strict_types=1);
 
 use App\Repositories\TournamentCompetitionRepository;
+use App\Repositories\TournamentSportSetupRepository;
+use App\Services\CompetitionSchedule;
 
 if (PHP_SAPI !== 'cli' || getenv('SPORTV3_TEST_CREATE') !== '1') {
     exit("NOT TESTED: set SPORTV3_TEST_CREATE=1 to make an isolated, synthetic fixture schema.\n");
 }
 
 require dirname(__DIR__) . '/app/Services/CompetitionPlan.php';
+require dirname(__DIR__) . '/app/Services/CompetitionSchedule.php';
 require dirname(__DIR__) . '/app/Repositories/CompetitionMatchOperations.php';
 require dirname(__DIR__) . '/app/Repositories/TournamentCompetitionRepository.php';
+require dirname(__DIR__) . '/app/Repositories/TournamentSportSetupRepository.php';
 
 $dsn = getenv('SPORTV3_TEST_SERVER') ?: 'mysql:host=127.0.0.1;charset=utf8mb4';
 if (stripos($dsn, 'dbname') !== false) {
@@ -45,7 +49,7 @@ $copy = function (string $table) use (&$copy, &$created, $parents, $pdo): void {
     $created[$table] = true;
 };
 foreach (['audit_logs', 'role_permissions', 'match_officials', 'match_dependencies', 'venues', 'match_participants',
-    'result_lines', 'group_entries', 'sport_rules', 'user_sessions', 'login_rate_limits'] as $table) {
+    'result_lines', 'group_entries', 'rule_rank_points', 'user_sessions', 'login_rate_limits'] as $table) {
     $copy($table);
 }
 foreach (['assert_sport_active', 'assert_draft_result'] as $routine) {
@@ -68,11 +72,13 @@ $pdo->exec("INSERT INTO roles (role_code,scope,name_th) VALUES
     ('MATCH_OFFICIAL','TOURNAMENT','Official'),('PUBLIC_RELATION','TOURNAMENT','PR')");
 $pdo->exec("INSERT INTO permissions (permission_code,scope,description_th) VALUES
     ('tournament.competition.manage','TOURNAMENT','Manage'),('tournament.results.write','TOURNAMENT','Existing match permission'),
-    ('tournament.manage','TOURNAMENT','Manage lifecycle'),('tournament.results.review','TOURNAMENT','Review results')");
+    ('tournament.manage','TOURNAMENT','Manage lifecycle'),('tournament.results.review','TOURNAMENT','Review results'),
+    ('tournament.sports.manage','TOURNAMENT','Manage sport settings')");
 $pdo->exec("INSERT INTO role_permissions (role_code,permission_code,scope) VALUES
     ('OPERATION_ADMIN','tournament.competition.manage','TOURNAMENT'),('SPORT_MANAGER','tournament.competition.manage','TOURNAMENT'),
     ('MATCH_OFFICIAL','tournament.results.write','TOURNAMENT'),
-    ('OPERATION_ADMIN','tournament.manage','TOURNAMENT'),('OPERATION_ADMIN','tournament.results.review','TOURNAMENT')");
+    ('OPERATION_ADMIN','tournament.manage','TOURNAMENT'),('OPERATION_ADMIN','tournament.results.review','TOURNAMENT'),
+    ('OPERATION_ADMIN','tournament.sports.manage','TOURNAMENT')");
 $passwordHash = password_hash(getenv('SPORTV3_FIXTURE_PASSWORD') ?: bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
 $user = $pdo->prepare("INSERT INTO users (user_id,scope,email,display_name,password_hash,status) VALUES (?,'TOURNAMENT',?,?,?,'ACTIVE')");
 foreach ([1 => 'admin', 2 => 'manager', 3 => 'official', 4 => 'pr', 5 => 'backup'] as $id => $name) {
@@ -179,6 +185,11 @@ check(str_starts_with((string) $pdo->query('SELECT starts_at FROM matches WHERE 
 rejects(409, fn () => $schedule('2',$other,'1'), 'Reject venue conflict across sports');
 rejects(409, fn () => $schedule('2',$other,'2'), 'Reject team conflict across sports');
 rejects(422, fn () => $schedule('2',$other,'2','2030-03-03T09:00','2030-03-03T10:00'), 'Reject date outside tournament');
+$overlap = ['local_start' => '2030-03-01T09:00', 'duration_minutes' => 60];
+rejects(409, fn () => $repo->scheduleMatch('1','2','1',$other,$readVersion($other),$overlap + ['venue_id' => '1'],true),
+    'Smart schedule preview checks cross-sport venue conflict');
+rejects(409, fn () => $repo->scheduleMatch('1','2','1',$other,$readVersion($other),$overlap + ['venue_id' => '2'],true),
+    'Smart schedule preview checks cross-sport team conflict');
 rejects(409, fn () => $repo->manageStage('1','1','1',$manualId,hash('sha256','Manual'),null), 'Block deletion of scheduled stage');
 $repo->manageMatch('1','1','1',$first,$readVersion($first),'assign_official',['3','REFEREE',null,null]);
 check(array_unique(array_map('strval', array_column($repo->readAssignedMatches('1','3',null), 'match_id'))) === [$first]
@@ -188,6 +199,13 @@ $nonOverlapTeam = $matchId($heat, 1);
 $schedule('2', $nonOverlapTeam, '2');
 rejects(409, fn () => $repo->manageMatch('1','2','1',$nonOverlapTeam,$readVersion($nonOverlapTeam),'assign_official',['3','REFEREE',null,null]), 'Reject overlapping official schedule');
 rejects(422, fn () => $repo->manageMatch('1','2','1',$nonOverlapTeam,$readVersion($nonOverlapTeam),'assign_official',['5','SCORER',null,null]), 'Reject official outside sport');
+$schedule('2', $nonOverlapTeam, '2', '2030-03-01T10:00', '2030-03-01T11:00');
+$repo->manageMatch('1','2','1',$nonOverlapTeam,$readVersion($nonOverlapTeam),'assign_official',['3','REFEREE',null,null]);
+rejects(409, fn () => $repo->scheduleMatch('1','2','1',$nonOverlapTeam,$readVersion($nonOverlapTeam),
+    ['local_start' => '2030-03-01T09:00', 'duration_minutes' => null, 'venue_id' => '2'],true),
+    'Reschedule preview rejects overlap with an assigned official');
+$repo->manageMatch('1','2','1',$nonOverlapTeam,$readVersion($nonOverlapTeam),'remove_official',[null,null,'3','REFEREE']);
+$schedule('2', $nonOverlapTeam, '2');
 $repo->manageMatch('1','1','1',$first,$readVersion($first),'assign_official',['5','SCORER','3','REFEREE']);
 check((int) $pdo->query('SELECT staff_id FROM match_officials WHERE match_id = ' . (int) $first)->fetchColumn() === 5, 'Replace official atomically');
 $repo->manageMatch('1','1','1',$first,$readVersion($first),'remove_official',[null,null,'5','SCORER']);
@@ -197,6 +215,10 @@ check($pdo->query('SELECT status FROM matches WHERE match_id = ' . (int) $first)
 $dependency = $pdo->query('SELECT source_match_id, target_match_id FROM match_dependencies ORDER BY source_match_id, target_match_id LIMIT 1')->fetch();
 $schedule('1', (string) $dependency['source_match_id'], '1', '2030-03-01T11:00', '2030-03-01T12:00');
 rejects(409, fn () => $schedule('1',(string) $dependency['target_match_id'],'2','2030-03-01T10:00','2030-03-01T11:00'), 'Reject dependency scheduled before its source ends');
+$targetId = (string) $dependency['target_match_id'];
+rejects(409, fn () => $repo->scheduleMatch('1','1','1',$targetId,$readVersion($targetId),
+    ['local_start' => '2030-03-01T10:00', 'duration_minutes' => 60, 'venue_id' => '2'],true),
+    'Smart schedule preview protects the order of dependent matches');
 
 $bulkStage = $stage('Bulk fixture', ['1','2','3','4'], [['1','2'],['3','4']]);
 $bulkIds = [$matchId($bulkStage, 0), $matchId($bulkStage, 1)];
@@ -287,6 +309,46 @@ $pdo->prepare("INSERT INTO match_dependencies
 check((int) $readStage($linkedStage)['has_external_dependencies'] === 1, 'Workspace reports external match dependencies');
 rejects(409, fn () => $repo->manageMatch('1','1','1',$linkedMatch,$readVersion($linkedMatch),'swap_match_sides',[]), 'Reject side swap with dependency');
 rejects(409, fn () => $repo->manageStage('1','1','1',$linkedStage,hash('sha256','Linked fixture'),null,$revision($linkedStage)), 'Reject deletion with external dependency');
+
+$matchBeforeMigration = $matchScope($swappedMatch);
+$pdo->exec(file_get_contents(dirname(__DIR__) . '/database/migrations/009_add_sport_scheduling_defaults.sql'));
+$settings = new TournamentSportSetupRepository($pdo);
+$sportA = $settings->read('1', '1', '1')['sport'];
+$sportB = $settings->read('1', '2', '1')['sport'];
+check($sportA['default_match_duration_minutes'] === null && $sportA['default_match_break_minutes'] === null
+    && $matchScope($swappedMatch) === $matchBeforeMigration, 'Migration leaves existing scheduling and defaults intact');
+$settings->updateSchedulingDefaults('1', '2', '1', $sportB['updated_at'], 40, 7);
+check((int) $settings->read('1', '2', '1')['sport']['default_match_duration_minutes'] === 40
+    && (int) $settings->read('1', '2', '1')['sport']['default_match_break_minutes'] === 7
+    && $settings->read('1', '1', '1')['sport']['default_match_duration_minutes'] === null, 'Scheduling defaults are scoped to one sport');
+rejects(409, fn () => $settings->updateSchedulingDefaults('1','2','1',$sportB['updated_at'],50,0), 'Reject stale scheduling defaults');
+rejects(403, fn () => $settings->updateSchedulingDefaults('1','1','2',$sportA['updated_at'],50,0), 'Sport manager cannot edit sport defaults');
+
+$durationStage = $stage('Duration fixture', ['5','6'], [['5','6']]);
+$durationMatch = $matchId($durationStage);
+$durationVersion = $readVersion($durationMatch);
+$proposal = ['local_start' => '2030-03-01T23:30', 'duration_minutes' => 75, 'venue_id' => '1'];
+$review = $repo->scheduleMatch('1','1','1',$durationMatch,$durationVersion,$proposal,true);
+check($review['before'] === null && str_starts_with($review['after']['end'], '2030-03-02T00:45:00')
+    && $readVersion($durationMatch) === $durationVersion, 'Single preview crosses midnight and rolls back');
+$repo->scheduleMatch('1','1','1',$durationMatch,$durationVersion,$proposal,false);
+$moved = ['local_start' => '2030-03-02T07:00', 'duration_minutes' => null, 'venue_id' => '1'];
+rejects(409, fn () => $repo->scheduleMatch('1','1','1',$durationMatch,$durationVersion,$moved,false), 'Reject stale single schedule');
+$move = $repo->scheduleMatch('1','1','1',$durationMatch,$readVersion($durationMatch),$moved,false);
+check($move['before']['duration_micros'] === 4500000000 && $move['after']['duration_micros'] === 4500000000
+    && str_starts_with($matchScope($durationMatch)['ends_at'], '2030-03-02 01:15:00'), 'Rescheduling preserves existing duration in UTC');
+$pdo->prepare('UPDATE matches SET ends_at = TIMESTAMPADD(MICROSECOND, 30500000, ends_at) WHERE match_id = ?')->execute([$durationMatch]);
+$moved['local_start'] = '2030-03-02T07:10';
+$fractional = $repo->scheduleMatch('1','1','1',$durationMatch,$readVersion($durationMatch),$moved,false);
+check($fractional['after']['duration_micros'] === 4530500000
+    && str_starts_with($fractional['after']['end'], '2030-03-02T08:25:30.500000'), 'Existing seconds and microseconds survive rescheduling');
+rejects(422, fn () => $repo->scheduleMatch('1','1','1',$durationMatch,$readVersion($durationMatch),
+    ['local_start' => '2030-03-02T23:50'] + $moved, true), 'Reject calculated end outside the project window');
+rejects(403, fn () => $repo->scheduleMatch('1','1','3',$durationMatch,$readVersion($durationMatch),$moved,true), 'Match official cannot reschedule');
+rejects(409, fn () => $repo->scheduleMatch('1','1','1',$swappedMatch,$readVersion($swappedMatch),$moved,true), 'Result history protects a scheduled match');
+$dstZone = new DateTimeZone('America/New_York');
+rejects(422, fn () => CompetitionSchedule::localStart('2030-03-10T02:30',$dstZone), 'Reject nonexistent local start during a clock change');
+rejects(422, fn () => CompetitionSchedule::localStart('2030-11-03T01:30',$dstZone), 'Reject ambiguous local start during a clock change');
 
 // Separate tournament for the browser to complete the real publication flow.
 $pdo->exec("INSERT INTO tournaments (tournament_id,slug,name,owner_user_id,starts_on,ends_on)
