@@ -27,6 +27,13 @@ $form = $data['form'] ?? [];
 $error = (string) ($data['error'] ?? '');
 $httpStatus = (int) ($data['http_status'] ?? 500);
 $conflict = ($data['conflict'] ?? false) === true;
+// Competition Lifecycle Readiness
+
+$readiness = $data['readiness'] ?? [];
+
+$blockedReasons = $data['blocked_reasons'] ?? [];
+
+$isPreview = ($data['is_role_preview'] ?? false) === true;
 
 
 // ==========================================
@@ -103,9 +110,16 @@ $revisionValid = is_string($revision)
 // 5. Form Permission
 // ==========================================
 
+
+// ==========================================
+// 5. Form Permission
+// ==========================================
+
 $showForm = $hasTournament
 
     && !$conflict
+
+    && !$isPreview
 
     && $revisionValid
 
@@ -117,14 +131,35 @@ $showForm = $hasTournament
         true
     );
 
+// รองรับเฉพาะ Action ที่เปิดใช้งานแล้ว
+// และต้องได้รับอนุญาตจาก Controller
+
 $allowed = $showForm
 
     ? array_values(array_intersect(
-        ['CANCELLED', 'ARCHIVED'],
+        [
+            'PUBLISHED',
+            'ONGOING',
+            'CANCELLED',
+            'ARCHIVED',
+        ],
+
         $data['allowed_targets'] ?? []
     ))
 
     : [];
+
+// แสดง Action ที่ถูกปิดพร้อมเหตุผล
+
+$blocked = $hasTournament
+
+    ? array_values(array_intersect(
+        array_keys($actions),
+        $data['blocked_targets'] ?? []
+    ))
+
+    : [];
+
 
 $blocked = $hasTournament
 
@@ -222,7 +257,7 @@ $reason = is_string($form['reason'] ?? null)
 
 <section class="min-w-0 rounded-xl border border-border bg-surface p-4 sm:p-5">
 
-    <h2 class="break-words text-base font-semibold text-foreground">
+    <h2 class="wrap-break-word text-base font-semibold text-foreground">
 
         <?= e((string) $tournament['name']) ?>
 
@@ -264,6 +299,187 @@ $reason = is_string($form['reason'] ?? null)
         </div>
 
     </div>
+
+
+    <!-- Competition Lifecycle Readiness -->
+
+    <?php foreach ($readiness as $target => $report): ?>
+
+        <?php
+
+        if (
+            !in_array($target, ['PUBLISHED', 'ONGOING'], true)
+            || !is_array($report)
+            || $conflict
+        ) {
+            continue;
+        }
+
+        $ready = ($report['ready'] ?? false) === true;
+
+        $blockers = $report['blockers'] ?? [];
+
+        $sportCount = (int) (
+            $report['active_sport_count'] ?? 0
+        );
+
+        $heading = $target === 'PUBLISHED'
+
+            ? 'ความพร้อมก่อนเผยแพร่'
+
+            : 'ความพร้อมก่อนเริ่มการแข่งขัน';
+
+        ?>
+
+        <section
+            data-lifecycle-readiness="<?= e($target) ?>"
+            class="mt-4 space-y-3 border-t border-border pt-4">
+
+            <h3 class="text-menu font-semibold text-foreground">
+
+                <?= e($heading) ?>
+
+            </h3>
+
+            <!-- Readiness Summary -->
+
+            <div class="flex items-start gap-3
+                    rounded-control border p-3
+                    <?= $ready
+                        ? 'border-success/20 bg-success-soft'
+                        : 'border-warning/20 bg-warning-soft' ?>">
+
+                <i class="fa-solid
+                      <?= $ready
+                            ? 'fa-circle-check text-success'
+                            : 'fa-circle-exclamation text-warning' ?>
+                      mt-1 text-icon-md"
+                    aria-hidden="true"></i>
+
+                <div class="min-w-0 flex-1 space-y-1">
+
+                    <p class="text-menu font-medium
+                          <?= $ready
+                                ? 'text-success'
+                                : 'text-warning' ?>">
+
+                        <?= $ready
+                            ? 'ข้อมูลการแข่งขันพร้อมแล้ว'
+                            : 'ข้อมูลการแข่งขันยังไม่พร้อม' ?>
+
+                    </p>
+
+                    <p class="text-caption text-muted">
+
+                        ตรวจสอบกีฬา <?= $sportCount ?> รายการ
+
+                        <?php if (!$ready): ?>
+
+                            · พบ <?= count($blockers) ?> ปัญหา
+
+                        <?php endif; ?>
+
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <!-- Readiness Blockers -->
+
+            <?php if (!$ready && $blockers !== []): ?>
+
+                <div class="overflow-hidden rounded-card
+                        border border-border">
+
+                    <div class="border-b border-border
+                            bg-background px-4 py-3">
+
+                        <h4 class="text-menu font-medium">
+
+                            สิ่งที่ต้องดำเนินการ
+
+                        </h4>
+
+                    </div>
+
+                    <ul class="divide-y divide-border">
+
+                        <?php foreach ($blockers as $blocker): ?>
+
+                            <li class="flex items-start gap-3
+                                   px-4 py-3 text-menu">
+
+                                <i class="fa-solid fa-circle-exclamation
+                                      mt-1 shrink-0 text-warning"
+                                    aria-hidden="true"></i>
+
+                                <p class="min-w-0 wrap-break-word">
+
+                                    <?= e(
+                                        (string) (
+                                            $blocker['message']
+                                            ?? 'ข้อมูลการแข่งขันยังไม่พร้อม'
+                                        )
+                                    ) ?>
+
+                                </p>
+
+                            </li>
+
+                        <?php endforeach; ?>
+
+                    </ul>
+
+                </div>
+
+            <?php endif; ?>
+
+
+            <?php if (!$ready): ?>
+
+                <a href="<?= e($statusUrl) ?>"
+                    class="<?= e($buttonClass) ?>
+                       border-border text-foreground">
+
+                    <i class="fa-solid fa-arrows-rotate"
+                        aria-hidden="true"></i>
+
+                    ตรวจสอบความพร้อมอีกครั้ง
+
+                </a>
+
+            <?php endif; ?>
+
+        </section>
+
+    <?php endforeach; ?>
+
+
+    <!-- Local Role Preview Protection -->
+
+    <?php if ($isPreview): ?>
+
+        <div class="mt-4 flex items-start gap-3
+                rounded-control bg-background
+                p-3 text-menu text-muted">
+
+            <i class="fa-solid fa-lock mt-1"
+                aria-hidden="true"></i>
+
+            <p>
+                โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น
+                กรุณาเข้าสู่ระบบด้วยบัญชีจริงเพื่อเปลี่ยนสถานะ
+            </p>
+
+        </div>
+
+    <?php endif; ?>
+
+
+    <!-- 9. Available Actions -->
+
 
     <!-- 9. Available Actions -->
 
@@ -321,11 +537,18 @@ $reason = is_string($form['reason'] ?? null)
 
                     </button>
 
+
                     <p class="text-caption text-muted">
 
-                        ยังไม่สามารถตรวจสอบความพร้อมของโครงการได้
+                        <?= e(
+                            (string) (
+                                $blockedReasons[$target]
+                                ?? 'ยังไม่สามารถดำเนินการได้ในขณะนี้'
+                            )
+                        ) ?>
 
                     </p>
+
 
                 </div>
 
@@ -353,138 +576,259 @@ $reason = is_string($form['reason'] ?? null)
 
             <?php foreach ($allowed as $target): ?>
 
+
                 <?php
+
                 $cancel = $target === 'CANCELLED';
+                $confirmButtonClass = $cancel
+                    ? 'border-red-600 bg-red-600 text-white'
+                    : 'border-primary bg-primary text-white';
+
+                $isLifecycleAction = in_array(
+                    $target,
+                    ['PUBLISHED', 'ONGOING'],
+                    true
+                );
+
+                $actionIcon = match ($target) {
+
+                    'PUBLISHED' => 'fa-globe',
+
+                    'ONGOING' => 'fa-play',
+
+                    'CANCELLED' => 'fa-circle-xmark',
+
+                    'ARCHIVED' => 'fa-box-archive',
+
+                    default => 'fa-gear',
+                };
+
+                $actionClass = match (true) {
+
+                    $cancel =>
+                    'border-danger/20 text-danger hover:bg-danger-soft',
+
+                    $isLifecycleAction =>
+                    'border-primary bg-primary text-white hover:bg-primary-hover',
+
+                    default =>
+                    'border-border text-foreground hover:bg-nav-hover',
+                };
+
                 ?>
 
-                <details class="min-w-0"
-                    <?= $httpStatus === 422
-                        && $selected === $target
-                        ? 'open'
-                        : '' ?>>
 
-                    <!-- Action Button -->
-
-                    <summary class="<?= e($buttonClass) ?> w-fit cursor-pointer list-none <?= $cancel ? 'border-red-300 text-red-600' : 'border-border text-foreground' ?>">
-
-                        <i class="fa-solid <?= $cancel ? 'fa-circle-xmark' : 'fa-box-archive' ?>"
-                            aria-hidden="true"></i>
-
-                        <?= e($actions[$target]) ?>
-
-                    </summary>
+                <!-- Action Button -->
 
 
-                    <!-- Confirmation Form -->
+                <summary class="<?= e($buttonClass) ?>
+                <?= e($actionClass) ?>
+                w-fit cursor-pointer list-none">
 
-                    <form method="post"
-                        action="<?= e($statusUrl) ?>"
-                        data-status-form="<?= e($target) ?>"
-                        class="mt-3 space-y-3 rounded-control border border-border p-3">
+                    <i class="fa-solid <?= e($actionIcon) ?>"
+                        aria-hidden="true"></i>
 
+                    <?= e($actions[$target]) ?>
 
-                        <!-- Security Fields -->
-
-                        <input type="hidden"
-                            name="csrf_token"
-                            value="<?= e(csrf_token()) ?>">
-
-                        <input type="hidden"
-                            name="status_revision"
-                            value="<?= e($revision) ?>">
-
-                        <input type="hidden"
-                            name="target_status"
-                            value="<?= e($target) ?>">
+                </summary>
 
 
-                        <!-- Confirmation Heading -->
 
-                        <h4 class="text-menu font-semibold text-foreground">
+                <!-- Confirmation Form -->
 
-                            ยืนยันการเปลี่ยนสถานะ
-
-                        </h4>
-
-                        <p class="text-menu text-foreground"
-                            data-status-transition-preview>
-
-                            <?= e(
-                                \App\Presenters\TournamentStatusPresenter::label(
-                                    $current
-                                )
-                            ) ?>
-
-                            &rarr;
-
-                            <?= e(
-                                \App\Presenters\TournamentStatusPresenter::label(
-                                    $target
-                                )
-                            ) ?>
-
-                        </p>
+                <form method="post"
+                    action="<?= e($statusUrl) ?>"
+                    data-status-form="<?= e($target) ?>"
+                    class="mt-3 space-y-3 rounded-control border border-border p-3">
 
 
-                        <!-- Cancellation Reason -->
+                    <!-- Security Fields -->
 
-                        <?php if ($cancel): ?>
+                    <input type="hidden"
+                        name="csrf_token"
+                        value="<?= e(csrf_token()) ?>">
 
-                            <label for="status-reason"
-                                class="block text-menu font-medium text-foreground">
+                    <input type="hidden"
+                        name="status_revision"
+                        value="<?= e($revision) ?>">
 
-                                เหตุผลในการยกเลิก *
-
-                            </label>
-
-                            <textarea id="status-reason"
-                                name="reason"
-                                required
-                                maxlength="500"
-                                rows="3"
-                                class="block w-full rounded-control border border-border bg-background p-2 text-menu text-foreground focus-visible:outline-2 focus-visible:outline-primary"><?= e($selected === $target ? $reason : '') ?></textarea>
-
-                        <?php endif; ?>
+                    <input type="hidden"
+                        name="target_status"
+                        value="<?= e($target) ?>">
 
 
-                        <!-- Confirmation Acknowledgement -->
+                    <!-- Confirmation Heading -->
 
-                        <label class="flex items-start gap-2 text-menu text-foreground">
+                    <h4 class="text-menu font-semibold text-foreground">
 
-                            <input type="checkbox"
-                                required
-                                class="mt-1 accent-primary">
+                        ยืนยันการเปลี่ยนสถานะ
 
-                            <span>
+                    </h4>
 
-                                รับทราบว่าไม่สามารถย้อนกลับเป็นสถานะเดิมได้
+                    <p class="text-menu text-foreground"
+                        data-status-transition-preview>
 
-                            </span>
+                        <?= e(
+                            \App\Presenters\TournamentStatusPresenter::label(
+                                $current
+                            )
+                        ) ?>
 
-                        </label>
+                        &rarr;
+
+                        <?= e(
+                            \App\Presenters\TournamentStatusPresenter::label(
+                                $target
+                            )
+                        ) ?>
+
+                    </p>
 
 
-                        <!-- Form Actions -->
+                    <!-- Lifecycle Transition Impact -->
 
-                        <div class="flex flex-wrap justify-end gap-2">
+                    <?php if ($target === 'PUBLISHED'): ?>
 
-                            <a href="<?= e($statusUrl) ?>"
-                                class="<?= e($buttonClass) ?> border-border text-foreground">
+                        <div class="flex items-start gap-3
+                rounded-control border border-warning/20
+                bg-warning-soft p-3 text-menu text-warning">
 
-                                กลับ
+                            <i class="fa-solid fa-circle-info mt-1"
+                                aria-hidden="true"></i>
 
-                            </a>
+                            <div class="min-w-0 space-y-2">
 
-                            <button type="submit"
-                                class="<?= e($buttonClass) ?> <?= $cancel ? 'border-red-600 bg-red-600 text-white' : 'border-primary bg-primary text-white' ?>">
+                                <p class="font-medium">
+                                    ผลของการเผยแพร่ทัวร์นาเมนท์
+                                </p>
 
-                                ยืนยัน
+                                <ul class="list-disc space-y-1 pl-4">
 
-                            </button>
+                                    <li>
+                                        สถานะทัวร์นาเมนท์จะเปลี่ยนเป็นเผยแพร่แล้ว
+                                    </li>
+
+                                    <li>
+                                        กีฬาที่เปิดใช้งานจะเปลี่ยนเป็นจัดตารางแล้ว
+                                    </li>
+
+                                    <li>
+                                        ไม่สามารถกลับมาแก้ไขข้อมูลฉบับร่าง
+                                        ผ่านระบบจัดการเดิมได้
+                                    </li>
+
+                                </ul>
+
+                            </div>
 
                         </div>
 
-                    </form>
+                    <?php elseif ($target === 'ONGOING'): ?>
+
+                        <div class="flex items-start gap-3
+                rounded-control border border-info/20
+                bg-info-soft p-3 text-menu text-info">
+
+                            <i class="fa-solid fa-circle-info mt-1"
+                                aria-hidden="true"></i>
+
+                            <div class="min-w-0 space-y-2">
+
+                                <p class="font-medium">
+                                    ผลของการเริ่มการแข่งขัน
+                                </p>
+
+                                <ul class="list-disc space-y-1 pl-4">
+
+                                    <li>
+                                        ทัวร์นาเมนท์จะเข้าสู่สถานะกำลังแข่งขัน
+                                    </li>
+
+                                    <li>
+                                        กีฬาที่เปิดใช้งานจะเข้าสู่สถานะกำลังแข่งขัน
+                                    </li>
+
+                                    <li>
+                                        สถานะของแมตช์จะยังคงเดิม
+                                    </li>
+
+                                    <li>
+                                        ระบบจะผ่านเงื่อนไขสถานะสำหรับการบันทึกผล
+                                        แต่ต้องรอการเปิดใช้งานระบบบันทึกคะแนนจริง
+                                    </li>
+
+                                </ul>
+
+                            </div>
+
+                        </div>
+
+                    <?php endif; ?>
+
+
+                    <!-- Cancellation Reason -->
+
+
+
+                    <!-- Cancellation Reason -->
+
+                    <?php if ($cancel): ?>
+
+                        <label for="status-reason"
+                            class="block text-menu font-medium text-foreground">
+
+                            เหตุผลในการยกเลิก *
+
+                        </label>
+
+                        <textarea id="status-reason"
+                            name="reason"
+                            required
+                            maxlength="500"
+                            rows="3"
+                            class="block w-full rounded-control border border-border bg-background p-2 text-menu text-foreground focus-visible:outline-2 focus-visible:outline-primary"><?= e($selected === $target ? $reason : '') ?></textarea>
+
+                    <?php endif; ?>
+
+
+                    <!-- Confirmation Acknowledgement -->
+
+                    <label class="flex items-start gap-2 text-menu text-foreground">
+
+                        <input type="checkbox"
+                            required
+                            class="mt-1 accent-primary">
+
+                        <span>
+
+                            รับทราบว่าไม่สามารถย้อนกลับเป็นสถานะเดิมได้
+
+                        </span>
+
+                    </label>
+
+
+                    <!-- Form Actions -->
+
+                    <div class="flex flex-wrap justify-end gap-2">
+
+                        <a href="<?= e($statusUrl) ?>"
+                            class="<?= e($buttonClass) ?> border-border text-foreground">
+
+                            กลับ
+
+                        </a>
+
+                        <button type="submit"
+                            class="<?= e($buttonClass . ' ' . $confirmButtonClass) ?>">
+
+                            ยืนยัน
+
+                        </button>
+
+                    </div>
+
+                </form>
 
                 </details>
 
