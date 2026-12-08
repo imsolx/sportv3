@@ -448,7 +448,6 @@ final class TournamentCompetitionService
             $this->replacement($input)
         );
 
-
         return 'สร้างการแข่งขันสำเร็จ '
             . $matchCount
             . ' แมตช์';
@@ -569,10 +568,8 @@ final class TournamentCompetitionService
 
     private function stageName(mixed $value): string
     {
-        if (
-            !is_string($value) || preg_match('//u', $value) !== 1
-            || trim($value) === '' || mb_strlen(trim($value), 'UTF-8') > 160
-        ) {
+        if (!is_string($value) || preg_match('//u', $value) !== 1
+            || trim($value) === '' || mb_strlen(trim($value), 'UTF-8') > 160) {
             throw new DomainException('กรุณาระบุชื่อรอบการแข่งขันไม่เกิน 160 ตัวอักษร', 422);
         }
         return trim($value);

@@ -941,11 +941,9 @@ final class TournamentCompetitionRepository
 
         // ล็อกแมตช์ก่อนตรวจ FK เพื่อให้การเพิ่มข้อมูลอ้างอิงพร้อมกันต้องรอ
         foreach ($matches as $match) {
-            if (
-                $match['status'] !== 'DRAFT' || $match['purpose'] !== 'COMPETITION'
+            if ($match['status'] !== 'DRAFT' || $match['purpose'] !== 'COMPETITION'
                 || $match['starts_at'] !== null || $match['ends_at'] !== null
-                || $match['venue_id'] !== null
-            ) {
+                || $match['venue_id'] !== null) {
                 throw new DomainException('ลบรอบไม่ได้ เพราะมีแมตช์ที่จัดตารางแล้วหรือไม่ใช่ฉบับร่าง', 409);
             }
         }
@@ -1459,7 +1457,6 @@ final class TournamentCompetitionRepository
     // ==========================================
     // 3.5 Round Robin Generator: Circle Method
     // ==========================================
-
 
     private function createRoundRobinMatches(
         string $tid,

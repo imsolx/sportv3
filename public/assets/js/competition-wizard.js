@@ -170,7 +170,8 @@
         selectTeams.textContent = count === uniqueTeamCount ? "ล้างที่เลือก" : "เลือกทั้งหมด";
 
         teams.forEach((team) => {
-            team.disabled = !team.checked && (count >= MAX_TEAMS || selectedTeamIds.has(team.dataset.teamId));
+            team.disabled = !team.checked
+                && (count >= MAX_TEAMS || selectedTeamIds.has(team.dataset.teamId));
         });
     }
 

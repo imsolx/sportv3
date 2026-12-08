@@ -286,7 +286,17 @@ $hasEditable = in_array(true, $editableSports, true);
 
                                 $existing = $entryMap[$sid][$teamId] ?? [];
 
-
+                                $activeEntries = array_values(
+                                    array_filter(
+                                        $existing,
+                                        static fn(array $entry): bool =>
+                                        in_array(
+                                            $entry['status'],
+                                            ['REGISTERED', 'CONFIRMED'],
+                                            true
+                                        )
+                                    )
+                                );
 
                                 // ทีมที่มีประวัติแล้วจะไม่สามารถเพิ่มซ้ำได้
                                 $editable = $editableSports[$sid]
@@ -431,7 +441,13 @@ $hasEditable = in_array(true, $editableSports, true);
 
                     </p>
 
+                    <label class="inline-flex items-center gap-2 text-caption text-muted">
 
+                        <input type="hidden"
+                            name="confirm_new"
+                            value="1">
+
+                    </label>
 
                 </div>
 
@@ -470,3 +486,92 @@ $hasEditable = in_array(true, $editableSports, true);
     </form>
 
 </section>
+
+<?php
+
+// Shared Dialog สำหรับเลือกจำนวนทีมใหม่
+
+if ($hasEditable) {
+
+    $dialog = [
+        'id' => 'matrix-quantity-dialog',
+        'title' => 'เพิ่มทีมเข้าร่วม',
+        'size' => 'md',
+        'show_close' => false,
+        'backdrop_close' => false,
+
+        'render' => static function () use (
+            $input,
+            $primary,
+            $secondary
+        ): void {
+?>
+
+        <div class="space-y-4">
+
+            <div class="space-y-1">
+
+                <p data-matrix-team-name
+                    class="wrap-break-word font-medium">
+                </p>
+
+                <p data-matrix-event-name
+                    class="text-menu text-muted">
+                </p>
+
+            </div>
+
+            <div class="rounded-control bg-background p-3">
+
+                <p class="text-menu text-muted">
+                    ทีมที่เข้าร่วมอยู่แล้ว
+                </p>
+
+                <p data-matrix-existing-count
+                    class="mt-1 text-section-title font-semibold">
+                    0 ทีม
+                </p>
+
+            </div>
+
+            <label class="grid gap-2 text-menu">
+
+                จำนวนทีมที่จะเพิ่มใหม่
+
+                <select data-matrix-quantity
+                    class="<?= e($input) ?>">
+                </select>
+
+            </label>
+
+            <p class="text-caption text-muted">
+                ระบบสร้างชื่อและรหัสทีมย่อยภายในให้อัตโนมัติ
+                โดยไม่เปลี่ยนแปลงทีมเดิม
+            </p>
+
+            <div class="flex justify-end gap-2">
+
+                <button type="button"
+                    data-matrix-cancel
+                    class="<?= e($secondary) ?>">
+                    ยกเลิก
+                </button>
+
+                <button type="button"
+                    data-matrix-apply
+                    class="<?= e($primary) ?>">
+                    ตกลง
+                </button>
+
+            </div>
+
+        </div>
+
+<?php
+        },
+    ];
+
+    require BASE_PATH
+        . '/app/Views/components/dialog.php';
+}
+?>
