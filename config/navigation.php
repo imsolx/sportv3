@@ -41,6 +41,19 @@ return [
             'permission' => 'tournament.sports.manage',
         ],
 
+
+
+
+        [
+            'key' => 'staff-assignments',
+            'label' => 'มอบหมายงาน',
+            'icon' => 'fa-solid fa-user-check',
+            'permission' => 'tournament.staff.manage',
+        ],
+
+
+
+
         [
             'key' => 'teams',
             'label' => 'จัดการทีมแข่งขัน',

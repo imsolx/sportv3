@@ -45,14 +45,17 @@ if (!is_array($plannedMenus)) {
 
 $readyMenus = [];
 $remainingPlannedMenus = [];
+
 $readyPaths = [
     'tournament' => 'tournament-management.php',
     'staff' => 'tournament-staff.php',
     'sports' => 'tournament-sports.php',
+    'staff-assignments' => 'tournament-assignments.php',
     'teams' => 'tournament-teams.php',
     'competitions' => 'tournament-competitions.php',
     'assigned-matches' => 'tournament-competitions.php',
 ];
+
 
 foreach ($plannedMenus as $menu) {
     $key = $menu['key'] ?? '';
