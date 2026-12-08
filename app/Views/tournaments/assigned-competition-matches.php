@@ -266,12 +266,12 @@ $scoringLabels = [
                 ]);
 
 
-            $status = $match['status'];
+            $matchStatus = $match['status'];
 
-            $statusText = $statusLabels[$status]
-                ?? $status;
+            $statusText = $statusLabels[$matchStatus]
+                ?? $matchStatus;
 
-            $statusClass = $statusClasses[$status]
+            $statusClass = $statusClasses[$matchStatus]
                 ?? 'bg-background text-muted';
 
             ?>
