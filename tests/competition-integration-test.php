@@ -45,7 +45,7 @@ $copy = function (string $table) use (&$copy, &$created, $parents, $pdo): void {
     $created[$table] = true;
 };
 foreach (['audit_logs', 'role_permissions', 'match_officials', 'match_dependencies', 'venues', 'match_participants',
-    'match_results', 'group_entries', 'sport_rules', 'user_sessions', 'login_rate_limits'] as $table) {
+    'result_lines', 'group_entries', 'sport_rules', 'user_sessions', 'login_rate_limits'] as $table) {
     $copy($table);
 }
 foreach (['assert_sport_active', 'assert_draft_result'] as $routine) {
@@ -67,10 +67,12 @@ $pdo->exec("INSERT INTO roles (role_code,scope,name_th) VALUES
     ('OPERATION_ADMIN','TOURNAMENT','Admin'),('SPORT_MANAGER','TOURNAMENT','Manager'),
     ('MATCH_OFFICIAL','TOURNAMENT','Official'),('PUBLIC_RELATION','TOURNAMENT','PR')");
 $pdo->exec("INSERT INTO permissions (permission_code,scope,description_th) VALUES
-    ('tournament.competition.manage','TOURNAMENT','Manage'),('tournament.results.write','TOURNAMENT','Existing match permission')");
+    ('tournament.competition.manage','TOURNAMENT','Manage'),('tournament.results.write','TOURNAMENT','Existing match permission'),
+    ('tournament.manage','TOURNAMENT','Manage lifecycle'),('tournament.results.review','TOURNAMENT','Review results')");
 $pdo->exec("INSERT INTO role_permissions (role_code,permission_code,scope) VALUES
     ('OPERATION_ADMIN','tournament.competition.manage','TOURNAMENT'),('SPORT_MANAGER','tournament.competition.manage','TOURNAMENT'),
-    ('MATCH_OFFICIAL','tournament.results.write','TOURNAMENT')");
+    ('MATCH_OFFICIAL','tournament.results.write','TOURNAMENT'),
+    ('OPERATION_ADMIN','tournament.manage','TOURNAMENT'),('OPERATION_ADMIN','tournament.results.review','TOURNAMENT')");
 $passwordHash = password_hash(getenv('SPORTV3_FIXTURE_PASSWORD') ?: bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
 $user = $pdo->prepare("INSERT INTO users (user_id,scope,email,display_name,password_hash,status) VALUES (?,'TOURNAMENT',?,?,?,'ACTIVE')");
 foreach ([1 => 'admin', 2 => 'manager', 3 => 'official', 4 => 'pr', 5 => 'backup'] as $id => $name) {
@@ -158,7 +160,10 @@ $repo->manageStage('1','1','1',$round4,hash('sha256','Round 4'),'Renamed');
 check($pdo->query('SELECT name FROM competition_stages WHERE stage_id = ' . (int) $round4)->fetchColumn() === 'Renamed', 'Rename stage');
 $repo->manageStage('1','1','1',$ko,hash('sha256','Knockout'),null);
 check($count('matches', $ko) === 0 && (int) $pdo->query('SELECT COUNT(*) FROM match_dependencies')->fetchColumn() === 6, 'Delete safe knockout and its local dependencies');
-rejects(409, fn () => $repo->createStage('1','1','1','Manual','ROUND_ROBIN',['1','2'],[['1','2']],'1',null,null,[$round4,hash('sha256','Renamed')]), 'Reject replacement that would duplicate a name');
+$readStage = static fn (string $id): array =>
+    array_column($repo->read('1', '1', '1')['stages'], null, 'stage_id')[$id];
+$revision = static fn (string $id): string => (string) $readStage($id)['revision'];
+rejects(409, fn () => $repo->createStage('1','1','1','Manual','ROUND_ROBIN',['1','2'],[['1','2']],'1',null,null,[$round4,$revision($round4)]), 'Reject replacement that would duplicate a name');
 check($count('matches', $round4) === 6, 'Replacement failure rolls back stage and matches');
 
 $repo->createVenue('1','1','1','Court A');
@@ -192,4 +197,114 @@ check($pdo->query('SELECT status FROM matches WHERE match_id = ' . (int) $first)
 $dependency = $pdo->query('SELECT source_match_id, target_match_id FROM match_dependencies ORDER BY source_match_id, target_match_id LIMIT 1')->fetch();
 $schedule('1', (string) $dependency['source_match_id'], '1', '2030-03-01T11:00', '2030-03-01T12:00');
 rejects(409, fn () => $schedule('1',(string) $dependency['target_match_id'],'2','2030-03-01T10:00','2030-03-01T11:00'), 'Reject dependency scheduled before its source ends');
+
+$bulkStage = $stage('Bulk fixture', ['1','2','3','4'], [['1','2'],['3','4']]);
+$bulkIds = [$matchId($bulkStage, 0), $matchId($bulkStage, 1)];
+$operation = static fn (string $id, array $values): array => ['id' => $id, 'version' => $readVersion($id), 'values' => $values];
+$batchSchedule = static fn (array $operations, bool $preview): array =>
+    $repo->manageMatches('1', '1', '1', 'schedule_match', $operations, $preview);
+$batchAssignment = static fn (array $operations, bool $preview): array =>
+    $repo->manageMatches('1', '1', '1', 'assign_official', $operations, $preview);
+$court = $repo->createVenue('1', '1', '1', 'Bulk Court');
+rejects(409, fn () => $repo->createVenue('1', '1', '1', 'Bulk Court'), 'Reject duplicate tournament venue name');
+rejects(403, fn () => $repo->createVenue('1', '1', '2', 'Manager Court'), 'Only an operation admin creates a venue');
+
+$firstSlot = $operation($bulkIds[0], ['2030-03-02T14:00', '2030-03-02T15:00', $court]);
+$secondSlot = $operation($bulkIds[1], ['2030-03-02T14:30', '2030-03-02T15:30', $court]);
+$auditBefore = (int) $pdo->query('SELECT COUNT(*) FROM audit_logs')->fetchColumn();
+$preview = $batchSchedule([$firstSlot, $secondSlot], true);
+check($preview[0]['error'] === null && $preview[1]['error'] !== null, 'Schedule preview detects conflict inside the batch');
+rejects(409, fn () => $batchSchedule([$firstSlot, $secondSlot], false), 'Reject conflicting batch schedule');
+check($readVersion($bulkIds[0]) === $firstSlot['version']
+    && (int) $pdo->query('SELECT COUNT(*) FROM audit_logs')->fetchColumn() === $auditBefore,
+    'Schedule preview and failed confirmation preserve match versions and audit log');
+$secondSlot['values'] = ['2030-03-02T15:00', '2030-03-02T16:00', $court];
+check(array_column($batchSchedule([$firstSlot, $secondSlot], true), 'error') === [null, null]
+    && $readVersion($bulkIds[0]) === $firstSlot['version'], 'Successful schedule preview rolls back both matches');
+rejects(403, fn () => $repo->manageMatches('1', '2', '2', 'schedule_match', [$firstSlot], true), 'Batch preview checks manager sport scope');
+$batchSchedule([$firstSlot, $secondSlot], false);
+check((int) $pdo->query('SELECT COUNT(*) FROM matches WHERE status = "SCHEDULED" AND stage_id = ' . (int) $bulkStage)->fetchColumn() === 2,
+    'Batch schedules both matches atomically');
+rejects(409, fn () => $batchSchedule([$firstSlot, $secondSlot], false), 'Reject stale batch after another write');
+
+$schedule('1', $bulkIds[1], '2', '2030-03-02T14:00', '2030-03-02T15:00');
+$assignments = array_map(static fn (string $id): array => $operation($id, ['5', 'SCORER', null, null]), $bulkIds);
+$preview = $batchAssignment($assignments, true);
+check($preview[0]['error'] === null && $preview[1]['error'] !== null, 'Assignment preview detects overlapping staff inside the batch');
+rejects(409, fn () => $batchAssignment($assignments, false), 'Reject conflicting batch assignment');
+$staffCount = static fn (): int => (int) $pdo->query('SELECT COUNT(*) FROM match_officials WHERE staff_id = 5')->fetchColumn();
+check($staffCount() === 0 && $readVersion($bulkIds[0]) === $assignments[0]['version'], 'Failed assignment leaves both matches unchanged');
+$schedule('1', $bulkIds[1], '2', '2030-03-02T15:00', '2030-03-02T16:00');
+$assignments[1]['version'] = $readVersion($bulkIds[1]);
+check(array_column($batchAssignment($assignments, true), 'error') === [null, null] && $staffCount() === 0,
+    'Successful assignment preview leaves no assignments');
+$batchAssignment($assignments, false);
+check($staffCount() === 2, 'Batch assigns the official to both matches');
+
+$editable = $repo->createStage('1','1','1','Editable bracket','KNOCKOUT',['1','2','3','4'],null,'1',null,['third'=>false]);
+$oldStage = $readStage($editable);
+$oldMatch = $matchId($editable);
+$replace = [$editable, $revision($editable)];
+$newId = $repo->createStage('1','1','1','Editable bracket','KNOCKOUT',['2','5'],null,'1',null,['third'=>false],$replace);
+$newStage = $readStage($newId);
+$metadata = array_filter($repo->read('1','1','1')['bracket_metadata'], static fn (array $row): bool => (string) $row['stage_id'] === $newId);
+check($newId === $editable && $newStage['sort_order'] === $oldStage['sort_order']
+    && (int) $newStage['entry_count'] === 2 && (int) $newStage['match_count'] === 1 && $matchId($editable) !== $oldMatch,
+    'Replan safe draft keeps stage ID and sort order while replacing its draft matches');
+check(count($metadata) === 1, 'Replanned bracket reads only its newest metadata');
+rejects(409, fn () => $repo->createStage('1','1','1','Editable bracket','ROUND_ROBIN',['1','2'],[['1','2']],'1',null,null,$replace),
+    'Reject stale draft plan even when the stage name did not change');
+rejects(409, fn () => $repo->manageStage('1','1','1',$editable,hash('sha256','Editable bracket'),null,$replace[1]),
+    'Reject stale deletion after a concurrent replan');
+
+$matchScope = static fn (string $id): array =>
+    $pdo->query('SELECT match_id, venue_id, starts_at, ends_at, status FROM matches WHERE match_id = ' . (int) $id)->fetch();
+$participantRows = static fn (string $id): array =>
+    $pdo->query('SELECT participant_id, entry_id FROM match_participants WHERE match_id = ' . (int) $id . ' ORDER BY slot_no')->fetchAll();
+$swappedMatch = $bulkIds[0];
+$matchBefore = $matchScope($swappedMatch);
+$participantsBefore = $participantRows($swappedMatch);
+$swapVersion = $readVersion($swappedMatch);
+$repo->manageMatch('1','1','1',$swappedMatch,$swapVersion,'swap_match_sides',[]);
+check($participantRows($swappedMatch) === array_reverse($participantsBefore)
+    && $matchScope($swappedMatch) === $matchBefore && $staffCount() === 2,
+    'In-place swap preserves participant and match IDs, schedule, venue and staff');
+rejects(409, fn () => $repo->manageMatch('1','1','1',$swappedMatch,$swapVersion,'swap_match_sides',[]), 'Reject stale side swap');
+rejects(409, fn () => $repo->createStage('1','1','1','Bulk fixture','ROUND_ROBIN',['1','2'],[['1','2']],'1',null,null,[$bulkStage,$revision($bulkStage)]),
+    'Scheduled and staffed stage cannot be replanned destructively');
+
+$pdo->prepare('INSERT INTO match_results (tournament_id, tournament_sport_id, match_id, revision_no, entered_by_staff_id)
+    VALUES (1,1,?,1,2)')->execute([$swappedMatch]);
+rejects(409, fn () => $repo->manageMatch('1','1','1',$swappedMatch,$readVersion($swappedMatch),'swap_match_sides',[]), 'Reject side swap with result history');
+check($participantRows($swappedMatch) === array_reverse($participantsBefore) && (int) $readStage($bulkStage)['has_stage_results'] === 1,
+    'Protected match keeps its participants and reports result history');
+
+$linkedStage = $stage('Linked fixture', ['1','2'], [['1','2']]);
+$linkedMatch = $matchId($linkedStage);
+$pdo->prepare("INSERT INTO match_dependencies
+    (tournament_id, tournament_sport_id, source_match_id, target_match_id, target_slot, source_outcome)
+    VALUES (1,1,?,?,1,'WINNER')")->execute([$linkedMatch, $matchId($editable)]);
+check((int) $readStage($linkedStage)['has_external_dependencies'] === 1, 'Workspace reports external match dependencies');
+rejects(409, fn () => $repo->manageMatch('1','1','1',$linkedMatch,$readVersion($linkedMatch),'swap_match_sides',[]), 'Reject side swap with dependency');
+rejects(409, fn () => $repo->manageStage('1','1','1',$linkedStage,hash('sha256','Linked fixture'),null,$revision($linkedStage)), 'Reject deletion with external dependency');
+
+// Separate tournament for the browser to complete the real publication flow.
+$pdo->exec("INSERT INTO tournaments (tournament_id,slug,name,owner_user_id,starts_on,ends_on)
+    VALUES (2,'lifecycle-fixture','Competition lifecycle fixture',1,'2030-04-01','2030-04-02')");
+$pdo->exec("INSERT INTO tournament_staff (staff_id,tournament_id,user_id,role_code,status) VALUES
+    (6,2,1,'OPERATION_ADMIN','ACTIVE'),(7,2,2,'SPORT_MANAGER','ACTIVE'),(8,2,3,'MATCH_OFFICIAL','ACTIVE'),
+    (9,2,5,'MATCH_OFFICIAL','ACTIVE')");
+$pdo->exec("INSERT INTO tournament_sports (tournament_sport_id,tournament_id,sport_id,event_code,display_name)
+    VALUES (3,2,1,'fixture-ready','Fixture publication event')");
+$pdo->exec("INSERT INTO sport_staff_assignments (tournament_id,tournament_sport_id,staff_id,duty)
+    VALUES (2,3,7,'MANAGER'),(2,3,8,'REFEREE'),(2,3,9,'SCORER')");
+$pdo->exec("INSERT INTO sport_rules (rule_id,tournament_id,tournament_sport_id,version_no,scoring_mode)
+    VALUES (3,2,3,1,'SCORE')");
+$pdo->exec("INSERT INTO teams (team_id,tournament_id,code,name) VALUES (7,2,'T7','Fixture Alpha'),(8,2,'T8','Fixture Beta')");
+$pdo->exec("INSERT INTO team_sport_entries (entry_id,tournament_id,tournament_sport_id,team_id,entry_code,status)
+    VALUES (41,2,3,7,'A','CONFIRMED'),(42,2,3,8,'A','CONFIRMED')");
+$repo->createVenue('2','3','1','Fixture lifecycle court');
+$repo->createStage('2','3','1','Fixture lifecycle round','ROUND_ROBIN',['41','42'],[['41','42']],'3');
+$pdo->exec("INSERT INTO audit_logs (actor_user_id,tournament_id,action_code,entity_table,entity_key,after_json)
+    VALUES (1,2,'test.fixture.created','tournaments','2',JSON_OBJECT('user_id',1))");
 echo "PASS isolated integration tests\n";

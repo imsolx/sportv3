@@ -48,7 +48,7 @@ $steps = [
         data-manual-matches-json>
 
     <input type="hidden" name="replace_stage" value="">
-    <input type="hidden" name="replace_name" value="">
+    <input type="hidden" name="replace_revision" value="">
 
     <!-- Step Indicator -->
 
@@ -87,6 +87,7 @@ $steps = [
     =============================== -->
 
     <section data-step-panel="0" class="space-y-5">
+        <p data-replace-unavailable hidden class="rounded-control bg-warning-soft p-3 text-menu text-warning"></p>
 
         <label class="grid gap-2 text-menu">
 
@@ -523,7 +524,7 @@ $steps = [
 
         </div>
 
-        <p class="text-caption text-muted">
+        <p data-create-plan-hint class="text-caption text-muted">
             เมื่อยืนยัน ระบบจะสร้างรอบและคู่แข่งขันทั้งหมด
             โดยยังไม่กำหนดวันเวลาและสนามแข่งขัน
         </p>
@@ -531,11 +532,12 @@ $steps = [
     </section>
 
     <section data-step-panel="3" hidden class="space-y-3">
-        <h3 class="text-section-title font-semibold">ยืนยันสร้างการแข่งขัน</h3>
+        <h3 data-confirm-title class="text-section-title font-semibold">ยืนยันสร้างการแข่งขัน</h3>
         <p data-confirm-summary class="text-menu text-muted"></p>
+        <p data-replace-impact hidden class="rounded-control bg-warning-soft p-3 text-menu text-warning"></p>
         <label data-replace-confirm hidden class="items-start gap-2 text-menu text-warning">
             <input type="checkbox" name="confirm_replace" value="1">
-            ยืนยันแทนที่รอบฉบับร่างเดิมด้วยแผนนี้
+            ยืนยันบันทึกแผนใหม่ของรอบนี้
         </label>
     </section>
 

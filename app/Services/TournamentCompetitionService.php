@@ -6,13 +6,18 @@ namespace App\Services;
 
 use App\Repositories\TournamentRepository;
 use App\Repositories\TournamentCompetitionRepository;
+use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
+use JsonException;
 
 /**
  * Business Logic สำหรับจัดการแข่งขัน
  */
 final class TournamentCompetitionService
 {
+    public const MATCH_BATCH_LIMIT = 512;
+
     public const FORMATS = [
         'ROUND_ROBIN' => 'พบกันหมด',
         'KNOCKOUT' => 'แพ้คัดออก',
@@ -106,35 +111,170 @@ final class TournamentCompetitionService
             );
         }
 
-        return $data + $context;
+        $data['can_edit'] = $data['can_edit'] && !isset($_SESSION['role_preview']);
+        return $data + $context + $this->preparation($data);
     }
 
+    private function preparation(array $data): array
+    {
+        $recorders = [];
+        foreach ($data['officials'] ?? [] as $official) {
+            if ((int) $official['can_record'] === 1) {
+                $recorders[$official['match_id']][$official['staff_id']] = $official['display_name'];
+            }
+        }
+
+        $progress = [
+            'stages' => count($data['stages']),
+            'matches' => 0,
+            'scheduled' => 0,
+            'venues' => 0,
+            'staffed' => 0,
+            'incomplete' => 0,
+        ];
+        $matchPreparation = [];
+        foreach ($data['matches'] as $match) {
+            $id = $match['match_id'];
+            if (isset($matchPreparation[$id])) {
+                continue;
+            }
+
+            $scheduled = $match['starts_at'] !== null
+                && $match['ends_at'] !== null
+                && $match['starts_at'] < $match['ends_at'];
+            $venue = (int) $match['venue_active'] === 1;
+            $staff = $recorders[$id] ?? [];
+            $matchPreparation[$id] = ['scheduled' => $scheduled, 'venue' => $venue, 'recorders' => $staff];
+
+            if ($match['status'] === 'CANCELLED' || $match['purpose'] !== 'COMPETITION') {
+                continue;
+            }
+
+            ++$progress['matches'];
+            $progress['scheduled'] += (int) $scheduled;
+            $progress['venues'] += (int) $venue;
+            $progress['staffed'] += (int) ($staff !== []);
+            $progress['incomplete'] += (int) (!$scheduled || !$venue || $staff === []);
+        }
+
+        return ['progress' => $progress, 'match_preparation' => $matchPreparation];
+    }
+
+    public function addVenue(string $tid, ?string $sid, array $input): array
+    {
+        $context = $this->context($tid);
+        $name = $input['name'] ?? null;
+        if (!is_string($name) || preg_match('//u', $name) !== 1 || trim($name) === ''
+            || mb_strlen(trim($name), 'UTF-8') > 160) {
+            throw new DomainException('กรุณาระบุชื่อสนามไม่เกิน 160 ตัวอักษร', 422);
+        }
+        $name = trim($name);
+        $id = $this->competition->createVenue($tid, $this->id($sid), (string) $context['user']['user_id'], $name);
+        return ['id' => $id, 'name' => $name];
+    }
+
+    public function matchBatch(string $tid, ?string $sid, mixed $json, bool $preview): array
+    {
+        $context = $this->context($tid);
+        $sid = $this->id($sid);
+        if (!is_string($json) || strlen($json) > 65536) {
+            throw new DomainException('ข้อมูลหลายแมตช์ไม่ถูกต้อง', 422);
+        }
+        try {
+            $batch = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new DomainException('ไม่สามารถอ่านข้อมูลหลายแมตช์ได้', 422);
+        }
+
+        $mode = $batch['mode'] ?? null;
+        $matches = $batch['matches'] ?? null;
+        if (!in_array($mode, ['schedule', 'assignment'], true) || !is_array($matches)
+            || array_values($matches) !== $matches || $matches === [] || count($matches) > self::MATCH_BATCH_LIMIT) {
+            throw new DomainException('เลือกรายการที่ต้องการดำเนินการ 1–' . self::MATCH_BATCH_LIMIT . ' แมตช์', 422);
+        }
+
+        $schedule = $mode === 'schedule';
+        if ($schedule) {
+            $firstStart = $batch['first_start'] ?? null;
+            // Generate wall-clock slots. The repository validates each local time in the tournament timezone.
+            $slot = is_string($firstStart) && preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\z/', $firstStart) === 1
+                ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $firstStart, new DateTimeZone('UTC')) : false;
+            $duration = $this->batchMinutes($batch['duration'] ?? null, 1, 1440);
+            $break = $this->batchMinutes($batch['break'] ?? null, 0, 1440);
+            if (!$slot || $slot->format('Y-m-d\TH:i') !== $firstStart) {
+                throw new DomainException('กรุณาระบุวันและเวลาเริ่มแมตช์แรก', 422);
+            }
+            $venue = $this->id($batch['venue_id'] ?? null);
+        } else {
+            [$staff, $duty] = $this->official($batch['official'] ?? null);
+            $values = [$staff, $duty, null, null];
+        }
+
+        $operations = [];
+        $seen = [];
+        foreach ($matches as $match) {
+            $id = $this->id($match['id'] ?? null);
+            $version = $this->matchVersion($match['version'] ?? null);
+            if (isset($seen[$id])) {
+                throw new DomainException('พบแมตช์ซ้ำในรายการที่เลือก', 422);
+            }
+            $seen[$id] = true;
+            if ($schedule) {
+                $end = $slot->modify('+' . $duration . ' minutes');
+                $values = [$slot->format('Y-m-d\TH:i'), $end->format('Y-m-d\TH:i'), $venue];
+                $slot = $end->modify('+' . $break . ' minutes');
+            }
+            $operations[] = compact('id', 'version', 'values');
+        }
+
+        $action = $schedule ? 'schedule_match' : 'assign_official';
+        $results = $this->competition->manageMatches($tid, $sid, (string) $context['user']['user_id'], $action, $operations, $preview);
+        if ($preview && $schedule) {
+            foreach ($results as $index => &$result) {
+                [$result['start'], $result['end']] = $operations[$index]['values'];
+            }
+            unset($result);
+        }
+        return $results;
+    }
+
+    private function batchMinutes(mixed $value, int $minimum, int $maximum): int
+    {
+        if (!is_string($value) || preg_match('/\A[0-9]{1,4}\z/', $value) !== 1
+            || (int) $value < $minimum || (int) $value > $maximum) {
+            throw new DomainException('ระบุระยะเวลาและเวลาพักเป็นจำนวนนาทีในช่วงที่กำหนด', 422);
+        }
+        return (int) $value;
+    }
+
+    /** @return array{message: string, stage_id?: string} */
     public function execute(
         string $tid,
         ?string $sid,
         array $input
-    ): string {
+    ): array {
+
+        $action = $input['action'] ?? null;
+        if ($action === 'create_venue') {
+            $this->addVenue($tid, $sid, $input);
+            return ['message' => 'เพิ่มสนามแข่งขันแล้ว'];
+        }
 
         $context = $this->context($tid);
 
         $sid = $this->id($sid);
         $uid = (string) $context['user']['user_id'];
-        $action = $input['action'] ?? null;
 
-        if ($action === 'create_venue') {
-            $this->competition->createVenue($tid, $sid, $uid, $this->stageName($input['name'] ?? null));
-            return 'เพิ่มสนามแข่งขันแล้ว';
-        }
-
-        if (in_array($action, ['schedule_match', 'unschedule_match', 'assign_official', 'remove_official'], true)) {
-            return $this->matchOperation($tid, $sid, $uid, $action, $input);
+        if (in_array($action, ['schedule_match', 'unschedule_match', 'assign_official', 'remove_official', 'swap_match_sides'], true)) {
+            return ['message' => $this->matchOperation($tid, $sid, $uid, $action, $input)];
         }
 
         if ($action === 'create_advanced_plan') {
             [$format, $ids, $options] = $this->advancedInput($input);
-            $this->competition->createStage($tid, $sid, $uid, $this->stageName($input['name'] ?? null), $format, $ids,
-                null, $this->id($input['expected_rule_id'] ?? null), null, $options, $this->replacement($input));
-            return 'สร้างการแข่งขันสำเร็จ';
+            $replace = $this->replacement($input);
+            $stageId = $this->competition->createStage($tid, $sid, $uid, $this->stageName($input['name'] ?? null), $format, $ids,
+                null, $this->id($input['expected_rule_id'] ?? null), null, $options, $replace);
+            return ['message' => $replace === null ? 'สร้างการแข่งขันสำเร็จ' : 'บันทึกแผนการแข่งขันใหม่แล้ว', 'stage_id' => $stageId];
         }
 
         if ($action === 'rename_stage' || $action === 'delete_stage') {
@@ -146,9 +286,11 @@ final class TournamentCompetitionService
             $newName = $action === 'rename_stage'
                 ? $this->stageName($input['name'] ?? null)
                 : null;
-            $this->competition->manageStage($tid, $sid, $uid, $stageId, $expectedName, $newName);
+            $revision = $newName === null ? $this->stageRevision($input['expected_revision'] ?? null) : null;
+            $this->competition->manageStage($tid, $sid, $uid, $stageId, $expectedName, $newName, $revision);
 
-            return $newName === null ? 'ลบรอบการแข่งขันสำเร็จ' : 'แก้ไขชื่อรอบการแข่งขันสำเร็จ';
+            return $newName === null ? ['message' => 'ลบรอบการแข่งขันสำเร็จ']
+                : ['message' => 'แก้ไขชื่อรอบการแข่งขันสำเร็จ', 'stage_id' => $stageId];
         }
 
         if ($action === 'create_competition_plan') {
@@ -207,7 +349,7 @@ final class TournamentCompetitionService
                 );
             }
 
-            $this->competition->createStage(
+            $stageId = $this->competition->createStage(
                 $tid,
                 $sid,
                 $uid,
@@ -216,7 +358,7 @@ final class TournamentCompetitionService
                 $ids
             );
 
-            return 'สร้างรอบการแข่งขันสำเร็จ';
+            return ['message' => 'สร้างรอบการแข่งขันสำเร็จ', 'stage_id' => $stageId];
         }
 
         if ($action === 'draw_groups') {
@@ -248,19 +390,20 @@ final class TournamentCompetitionService
                 (int) $groupCount
             );
 
-            return "จับฉลากแบ่ง $count กลุ่มสำเร็จ";
+            return ['message' => "จับฉลากแบ่ง $count กลุ่มสำเร็จ", 'stage_id' => $stageId];
         }
 
         if ($action === 'generate_round_robin') {
 
+            $stageId = $this->id($input['stage_id'] ?? null);
             $count = $this->competition->generateRoundRobin(
                 $tid,
                 $sid,
                 $uid,
-                $this->id($input['stage_id'] ?? null)
+                $stageId
             );
 
-            return "สร้างคู่แข่งขันสำเร็จ $count แมตช์";
+            return ['message' => "สร้างคู่แข่งขันสำเร็จ $count แมตช์", 'stage_id' => $stageId];
         }
 
         throw new DomainException('คำสั่งไม่ถูกต้อง', 422);
@@ -275,7 +418,7 @@ final class TournamentCompetitionService
         string $sid,
         string $uid,
         array $input
-    ): string {
+    ): array {
 
         $name = $input['name'] ?? null;
         $mode = $input['mode'] ?? null;
@@ -434,7 +577,8 @@ final class TournamentCompetitionService
             }
         }
 
-        $this->competition->createStage(
+        $replace = $this->replacement($input);
+        $stageId = $this->competition->createStage(
             $tid,
             $sid,
             $uid,
@@ -445,12 +589,11 @@ final class TournamentCompetitionService
             $ruleId,
             $manualMatches,
             null,
-            $this->replacement($input)
+            $replace
         );
 
-        return 'สร้างการแข่งขันสำเร็จ '
-            . $matchCount
-            . ' แมตช์';
+        $message = $replace === null ? 'สร้างการแข่งขันสำเร็จ' : 'บันทึกแผนการแข่งขันใหม่แล้ว';
+        return ['message' => "$message $matchCount แมตช์", 'stage_id' => $stageId];
     }
 
 
@@ -519,20 +662,21 @@ final class TournamentCompetitionService
         if ($stage === '') {
             return null;
         }
-        $name = $input['replace_name'] ?? null;
-        if (($input['confirm_replace'] ?? null) !== '1' || !is_string($name) || !preg_match('/\A[0-9a-f]{64}\z/', $name)) {
+        if (($input['confirm_replace'] ?? null) !== '1') {
             throw new DomainException('กรุณายืนยันการจัดรอบเดิมใหม่', 422);
         }
-        return [$this->id($stage), $name];
+        return [$this->id($stage), $this->stageRevision($input['replace_revision'] ?? null)];
+    }
+
+    private function stageRevision(mixed $revision): string
+    {
+        return $revision === '0' ? '0' : $this->id($revision);
     }
 
     private function matchOperation(string $tid, string $sid, string $uid, string $action, array $input): string
     {
         $mid = $this->id($input['match_id'] ?? null);
-        $version = $input['expected_version'] ?? null;
-        if (!is_string($version) || !preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}\z/', $version)) {
-            throw new DomainException('กรุณาโหลดข้อมูลแมตช์ใหม่', 422);
-        }
+        $version = $this->matchVersion($input['expected_version'] ?? null);
         $values = [];
         if ($action === 'schedule_match') {
             $start = $input['starts_at'] ?? null;
@@ -555,7 +699,16 @@ final class TournamentCompetitionService
             'unschedule_match' => 'ยกเลิกตารางแข่งขันแล้ว',
             'assign_official' => 'บันทึกการมอบหมายแล้ว',
             'remove_official' => 'นำการมอบหมายออกแล้ว',
+            'swap_match_sides' => 'สลับลำดับทีมในคู่แข่งขันแล้ว',
         };
+    }
+
+    private function matchVersion(mixed $version): string
+    {
+        if (!is_string($version) || !preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}\z/', $version)) {
+            throw new DomainException('กรุณาโหลดข้อมูลแมตช์ใหม่', 422);
+        }
+        return $version;
     }
 
     private function official(mixed $value): array

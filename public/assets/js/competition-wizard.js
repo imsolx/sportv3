@@ -22,6 +22,11 @@
     const uniqueTeamCount = new Set(teams.map((team) => team.dataset.teamId)).size;
 
     const nameInput = find('[name="name"]');
+    const dialogTitle = form.closest("dialog").querySelector("#stage-create-heading");
+    const createTitle = dialogTitle.textContent.trim();
+    const replaceConfirm = find("[data-replace-confirm]");
+    const replaceImpact = find("[data-replace-impact]");
+    const unavailable = find("[data-replace-unavailable]");
     const countLabel = find("[data-team-count]");
     const selectTeams = find("[data-select-teams]");
 
@@ -66,6 +71,7 @@
     let manualMatches = [];
     let pairPlanKey = "";
     let editingPair = null;
+    let originalGroupCount = "";
     const cancelPairEdit = find("[data-pair-cancel-edit]");
 
     let submitting = false;
@@ -283,6 +289,9 @@
                 option.textContent = `${i} กลุ่ม`;
 
                 groupCount.append(option);
+            }
+            if ([...groupCount.options].some(option => option.value === originalGroupCount)) {
+                groupCount.value = originalGroupCount;
             }
         } else {
             const option = document.createElement("option");
@@ -1098,20 +1107,42 @@
 
         updateTeams();
         filterTeams();
-        const replace = find("[data-replace-confirm]");
-        replace.hidden = true;
-        replace.querySelector("input").required = false;
+        originalGroupCount = "";
+        replaceConfirm.hidden = replaceImpact.hidden = unavailable.hidden = true;
+        find("[data-create-plan-hint]").hidden = false;
+        dialogTitle.textContent = createTitle;
+        find("[data-confirm-title]").textContent = "ยืนยันสร้างการแข่งขัน";
+        save.textContent = "สร้างการแข่งขัน";
         showStep(0);
     });
 
     document.querySelectorAll("[data-replace-stage]").forEach(button => {
         button.addEventListener("click", () => {
             find('[name="replace_stage"]').value = button.dataset.replaceStage;
-            find('[name="replace_name"]').value = button.dataset.replaceName;
+            find('[name="replace_revision"]').value = button.dataset.replaceRevision;
             nameInput.value = button.dataset.stageTitle;
-            const label = find("[data-replace-confirm]");
-            label.hidden = false;
-            // This confirmation is checked explicitly at submit so earlier steps can navigate freely.
+            originalGroupCount = button.dataset.stageGroupCount;
+            const format = button.dataset.stageFormat;
+            const initialMode = ["KNOCKOUT", "HEATS"].includes(format) ? format
+                : Number(originalGroupCount) > 1 ? "GROUP" : "LEAGUE";
+            find(`[name="mode"][value="${initialMode}"]`).checked = true;
+            const entries = new Set(JSON.parse(button.dataset.stageEntries));
+            teams.forEach(team => { team.checked = entries.has(team.value); });
+            updateTeams();
+            const missing = entries.size - selectedIds().length;
+            unavailable.hidden = missing === 0;
+            unavailable.textContent = `ทีมเดิม ${missing} ทีมไม่พร้อมแข่งขัน กรุณาตรวจรายชื่อก่อนจัดคู่ใหม่`;
+
+            dialogTitle.textContent = "แก้ไขทีมและการจัดคู่";
+            find("[data-confirm-title]").textContent = "ยืนยันบันทึกแผนใหม่";
+            save.textContent = "บันทึกแผนใหม่";
+            find("[data-create-plan-hint]").hidden = true;
+            replaceConfirm.hidden = replaceImpact.hidden = false;
+            const matchCount = Number(button.dataset.stageMatchCount);
+            const groups = Number(originalGroupCount) > 0 ? "และกลุ่มเดิม" : "";
+            replaceImpact.textContent = matchCount > 0
+                ? `คู่เดิม ${matchCount} แมตช์${groups}จะถูกแทนด้วยแผนนี้ โดยใช้รอบการแข่งขันเดิม`
+                : `ทีมเดิม${groups}จะเปลี่ยนตามแผนนี้`;
         });
     });
 

@@ -31,13 +31,17 @@ final class TournamentCompetitionRepository
         return $stmt;
     }
 
-    private function transaction(callable $operation): mixed
+    private function transaction(callable $operation, bool $rollback = false): mixed
     {
         $this->pdo->beginTransaction();
 
         try {
             $result = $operation();
-            $this->pdo->commit();
+            if ($rollback) {
+                $this->pdo->rollBack();
+            } else {
+                $this->pdo->commit();
+            }
 
             return $result;
         } catch (Throwable $e) {
@@ -241,6 +245,10 @@ final class TournamentCompetitionRepository
 
                 $stages = $this->query(
                     "SELECT s.*,
+                        COALESCE((SELECT MAX(a.audit_id) FROM audit_logs a
+                            WHERE a.tournament_id = s.tournament_id AND a.entity_table = 'competition_stages'
+                              AND a.entity_key = CAST(s.stage_id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                        ), 0) AS revision,
                         (SELECT COUNT(*) FROM stage_entries e
                          WHERE e.stage_id = s.stage_id
                         ) AS entry_count,
@@ -250,15 +258,19 @@ final class TournamentCompetitionRepository
                         EXISTS (SELECT 1 FROM matches m WHERE m.stage_id = s.stage_id AND (
                             m.status <> 'DRAFT' OR m.purpose <> 'COMPETITION' OR m.venue_id IS NOT NULL
                             OR m.starts_at IS NOT NULL OR m.ends_at IS NOT NULL
-                            OR EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = m.match_id)
-                            OR EXISTS (SELECT 1 FROM match_officials o WHERE o.match_id = m.match_id)
-                            OR EXISTS (SELECT 1 FROM match_dependencies d
+                        )) AS has_locked_matches,
+                        EXISTS (SELECT 1 FROM matches m JOIN match_results r ON r.match_id = m.match_id
+                            WHERE m.stage_id = s.stage_id) AS has_stage_results,
+                        EXISTS (SELECT 1 FROM matches m JOIN match_officials o ON o.match_id = m.match_id
+                            WHERE m.stage_id = s.stage_id) AS has_stage_officials,
+                        EXISTS (SELECT 1 FROM matches m WHERE m.stage_id = s.stage_id AND (
+                            EXISTS (SELECT 1 FROM match_dependencies d
                                 JOIN matches target ON target.match_id = d.target_match_id
                                 WHERE d.source_match_id = m.match_id AND target.stage_id <> s.stage_id)
                             OR EXISTS (SELECT 1 FROM match_dependencies d
                                 JOIN matches source ON source.match_id = d.source_match_id
                                 WHERE d.target_match_id = m.match_id AND source.stage_id <> s.stage_id)
-                        )) AS has_protected_matches
+                        )) AS has_external_dependencies
                      FROM competition_stages s
                      WHERE s.tournament_id = ?
                        AND s.tournament_sport_id = ?
@@ -280,6 +292,7 @@ final class TournamentCompetitionRepository
                             m.round_no, m.match_code,
                             m.status, m.rule_id, m.purpose, m.updated_at,
                             m.venue_id, m.starts_at, m.ends_at, v.name AS venue_name,
+                            v.is_active AS venue_active,
                             EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = m.match_id) AS has_results,
                             p.slot_no, p.lane_label, e.entry_id, e.entry_code,
                             t.name AS team_name, t.color_hex, t.logo_asset_id,
@@ -343,6 +356,11 @@ final class TournamentCompetitionRepository
 
             return [
                 'groups' => $groups,
+                'stage_entries' => $selected === null ? [] : $this->query(
+                    'SELECT stage_id, entry_id FROM stage_entries
+                     WHERE tournament_id = ? AND tournament_sport_id = ? ORDER BY stage_id, entry_id',
+                    [$tid, $selected]
+                )->fetchAll(),
                 'sports' => $sports,
                 'selected_sport_id' => $selected,
                 'sport' => $sport,
@@ -495,18 +513,11 @@ final class TournamentCompetitionRepository
                 }
             }
 
-            $replaceOrder = null;
+            $old = null;
             if ($replaceStage !== null) {
-                [$oldId, $oldName] = $replaceStage;
+                [$oldId, $expectedRevision] = $replaceStage;
                 $old = $this->lockStage($tid, $sid, $oldId);
-                if (hash('sha256', $old['name']) !== $oldName) {
-                    throw new DomainException('รอบเดิมเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่', 409);
-                }
-                $replaceOrder = (int) $old['sort_order'];
-                $removed = $this->deleteDraftStage([$tid, $sid, $oldId]);
-                $this->audit($tid, $uid, 'tournament.stage.replaced', 'competition_stages', $oldId, [
-                    'stage' => $old, 'removed_rows' => $removed,
-                ]);
+                $this->assertStageRevision($tid, $oldId, $expectedRevision);
             }
 
             $exists = $this->query(
@@ -514,8 +525,9 @@ final class TournamentCompetitionRepository
                  WHERE tournament_id = ?
                    AND tournament_sport_id = ?
                    AND name = ?
+                   AND (? IS NULL OR stage_id <> ?)
                  LIMIT 1 FOR UPDATE",
-                [$tid, $sid, $name]
+                [$tid, $sid, $name, $old['stage_id'] ?? null, $old['stage_id'] ?? null]
             )->fetchColumn();
 
             if ($exists !== false) {
@@ -564,23 +576,28 @@ final class TournamentCompetitionRepository
             }
 
 
-            $order = $replaceOrder ?? ((int) $this->query(
-                "SELECT COALESCE(MAX(sort_order), 0)
-                 FROM competition_stages
-                 WHERE tournament_id = ?
-                   AND tournament_sport_id = ?",
-                [$tid, $sid]
-            )->fetchColumn() + 1);
+            if ($old !== null) {
+                $stageId = (string) $old['stage_id'];
+                $removed = $this->deleteDraftStage([$tid, $sid, $stageId], keepStage: true);
+                $this->query(
+                    'UPDATE competition_stages SET name = ?, format = ?
+                     WHERE tournament_id = ? AND tournament_sport_id = ? AND stage_id = ?',
+                    [$name, $format, $tid, $sid, $stageId]
+                );
+            } else {
+                $order = (int) $this->query(
+                    'SELECT COALESCE(MAX(sort_order), 0) FROM competition_stages
+                     WHERE tournament_id = ? AND tournament_sport_id = ?',
+                    [$tid, $sid]
+                )->fetchColumn() + 1;
 
-            $this->query(
-                "INSERT INTO competition_stages (
-                    tournament_id, tournament_sport_id,
-                    name, format, sort_order
-                 ) VALUES (?, ?, ?, ?, ?)",
-                [$tid, $sid, $name, $format, $order]
-            );
-
-            $stageId = (string) $this->pdo->lastInsertId();
+                $this->query(
+                    'INSERT INTO competition_stages (tournament_id, tournament_sport_id, name, format, sort_order)
+                     VALUES (?, ?, ?, ?, ?)',
+                    [$tid, $sid, $name, $format, $order]
+                );
+                $stageId = (string) $this->pdo->lastInsertId();
+            }
 
             foreach ($entryIds as $entryId) {
 
@@ -596,7 +613,7 @@ final class TournamentCompetitionRepository
             $this->audit(
                 $tid,
                 $uid,
-                'tournament.stage.created',
+                $old === null ? 'tournament.stage.created' : 'tournament.stage.replaced',
                 'competition_stages',
                 $stageId,
                 [
@@ -604,7 +621,7 @@ final class TournamentCompetitionRepository
                     'name' => $name,
                     'format' => $format,
                     'entry_ids' => $entryIds,
-                ]
+                ] + ($old === null ? [] : ['previous_stage' => $old, 'removed_rows' => $removed])
             );
 
 
@@ -876,10 +893,11 @@ final class TournamentCompetitionRepository
         string $uid,
         string $stageId,
         string $expectedName,
-        ?string $newName
+        ?string $newName,
+        ?string $expectedRevision = null
     ): void {
         try {
-            $this->transaction(function () use ($tid, $sid, $uid, $stageId, $expectedName, $newName): void {
+            $this->transaction(function () use ($tid, $sid, $uid, $stageId, $expectedName, $newName, $expectedRevision): void {
                 $actor = $this->guard($tid, $uid);
                 $this->sport($tid, $sid, $actor, true);
                 $stage = $this->lockStage($tid, $sid, $stageId);
@@ -889,6 +907,9 @@ final class TournamentCompetitionRepository
 
                 $context = [$tid, $sid, $stageId];
                 if ($newName === null) {
+                    if ($expectedRevision !== null) {
+                        $this->assertStageRevision($tid, $stageId, $expectedRevision);
+                    }
                     $removed = $this->deleteDraftStage($context);
                     $this->audit($tid, $uid, 'tournament.stage.deleted', 'competition_stages', $stageId, [
                         'deleted' => true,
@@ -930,7 +951,20 @@ final class TournamentCompetitionRepository
         }
     }
 
-    private function deleteDraftStage(array $context): array
+    private function assertStageRevision(string $tid, string $stageId, string $expected): void
+    {
+        $current = $this->query(
+            "SELECT audit_id FROM audit_logs
+             WHERE tournament_id = ? AND entity_table = 'competition_stages' AND entity_key = ?
+             ORDER BY audit_id DESC LIMIT 1",
+            [$tid, $stageId]
+        )->fetchColumn();
+        if ((string) ($current === false ? 0 : $current) !== $expected) {
+            throw new DomainException('แผนรอบการแข่งขันเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่', 409);
+        }
+    }
+
+    private function deleteDraftStage(array $context, bool $keepStage = false): array
     {
         $scope = 'tournament_id = ? AND tournament_sport_id = ? AND stage_id = ?';
         $matches = $this->query(
@@ -986,7 +1020,11 @@ final class TournamentCompetitionRepository
                 AND tournament_sport_id = ? AND source_match_id IN ($in) AND target_match_id IN ($in)",
                 [$context[0], $context[1], ...$ids, ...$ids])->rowCount();
         }
-        foreach (['match_participants', 'matches', 'group_entries', 'competition_groups', 'stage_entries', 'competition_stages'] as $table) {
+        $tables = ['match_participants', 'matches', 'group_entries', 'competition_groups', 'stage_entries'];
+        if (!$keepStage) {
+            $tables[] = 'competition_stages';
+        }
+        foreach ($tables as $table) {
             $removed[$table] = $this->query("DELETE FROM $table WHERE $scope", $context)->rowCount();
         }
         return $removed;
@@ -1356,6 +1394,10 @@ final class TournamentCompetitionRepository
             )->fetchAll(PDO::FETCH_COLUMN);
 
             // ไม่มีการแบ่งกลุ่ม: พบกันหมดทั้งรอบ
+
+            $this->audit($tid, $uid, 'tournament.stage.matches.generated', 'competition_stages', $stageId, [
+                'rule_id' => (string) $ruleId,
+            ]);
 
             if ($groups === []) {
 
