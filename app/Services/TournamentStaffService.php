@@ -35,7 +35,8 @@ final class TournamentStaffService
         private AuthService $auth,
         private TournamentRepository $tournaments,
         private PermissionRepository $permissions,
-        private TournamentStaffRepository $staff
+        private TournamentStaffRepository $staff,
+        private bool $testProvisioningEnabled = false
     ) {}
 
 
@@ -62,7 +63,8 @@ final class TournamentStaffService
             'tournament' => $tournament,
             'staff' => $members,
             'can_edit' =>
-            $tournament['status'] === 'DRAFT',
+            $tournament['status'] === 'DRAFT' && !isset($_SESSION['role_preview']),
+            'can_create_test_staff' => $this->testProvisioningEnabled,
             'manageable_roles' =>
             self::MANAGEABLE_ROLES,
         ];
@@ -139,6 +141,37 @@ final class TournamentStaffService
             $context['user_id'],
             $email,
             $roleCode
+        );
+    }
+
+    public function createTestStaffForCurrentUser(string $tournamentId, array $input): string
+    {
+        $context = $this->getEditableContext($tournamentId);
+        if (!$this->testProvisioningEnabled) {
+            throw new DomainException('เซิร์ฟเวอร์ไม่ได้เปิดการสร้างบัญชีทดสอบ', 403);
+        }
+
+        $email = $this->validateEmail($input['email'] ?? null);
+        $roleCode = $this->validateRole($input['role_code'] ?? null);
+        $name = $input['display_name'] ?? null;
+        if (!is_string($name) || strlen($name) > 640 || preg_match('//u', $name) !== 1
+            || trim($name) === '' || mb_strlen(trim($name), 'UTF-8') > 160) {
+            throw new DomainException('กรุณากรอกชื่อไม่เกิน 160 ตัวอักษร', 422);
+        }
+
+        $password = $input['password'] ?? null;
+        if (!is_string($password) || strlen($password) > 72 || preg_match('//u', $password) !== 1
+            || str_contains($password, "\0") || mb_strlen($password, 'UTF-8') < 15) {
+            throw new DomainException('รหัสผ่านต้องมีอย่างน้อย 15 ตัวอักษร และไม่เกิน 72 ไบต์', 422);
+        }
+
+        return $this->staff->createTestStaff(
+            (string) $context['tournament']['tournament_id'],
+            $context['user_id'],
+            $email,
+            $roleCode,
+            trim($name),
+            password_hash($password, PASSWORD_DEFAULT)
         );
     }
 
@@ -295,6 +328,9 @@ final class TournamentStaffService
     private function getEditableContext(
         string $tournamentId
     ): array {
+        if (isset($_SESSION['role_preview'])) {
+            throw new DomainException('โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น', 403);
+        }
 
         $context = $this->getAuthorizedContext(
             $tournamentId

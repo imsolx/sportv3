@@ -67,6 +67,8 @@ return new TournamentStaffService(
 
     $permissionRepository,
 
-    $staffRepository
+    $staffRepository,
+
+    require BASE_PATH . '/config/staff-provisioning.php'
 
 );

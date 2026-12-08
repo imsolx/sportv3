@@ -84,6 +84,8 @@ if ($displayName === '') {
         </a>
 
         <!-- Account Dropdown -->
+        <div class="flex shrink-0 items-center gap-2">
+        <?php require BASE_PATH . '/app/Views/components/notifications-menu.php'; ?>
         <details
             id="workspace-account"
             data-account-dropdown
@@ -203,6 +205,7 @@ if ($displayName === '') {
             </div>
 
         </details>
+        </div>
 
     </div>
 

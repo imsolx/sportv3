@@ -51,7 +51,9 @@ $notice = (string) ($data['notice'] ?? '');
 $isDraft = ($tournament['status'] ?? '') === 'DRAFT';
 $allowed = $isDraft && ($data['can_edit'] ?? false) === true;
 $form = $data['form'] ?? [];
-$retryAdd = $httpStatus === 422 && ($form['action'] ?? '') === 'add_staff' && $allowed;
+$canCreateTestStaff = ($data['can_create_test_staff'] ?? false) === true;
+$retryCreate = $canCreateTestStaff && ($form['action'] ?? '') === 'create_test_staff';
+$retryAdd = $httpStatus === 422 && (($form['action'] ?? '') === 'add_staff' || $retryCreate) && $allowed;
 $reloadRequired = ($data['reload_required'] ?? false) === true;
 $canAdd = $allowed && !$reloadRequired && ($httpStatus === 200 || $retryAdd) && $roles !== [];
 $canManageRows = $allowed && !$reloadRequired && $httpStatus === 200;
@@ -98,15 +100,12 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 id="staff-heading" class="text-page-title font-semibold text-foreground">จัดการทีมงาน</h1>
         <?php if ($canAdd): ?>
-            <a href="<?= e(
-                            'staff-invitations.php?tournament_id='
-                                . rawurlencode($tournamentId)
-                        ) ?>"
-                class="<?= e($primaryClass) ?> shrink-0">
-
-                เชิญทีมงาน
-
-            </a>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="<?= e('staff-invitations.php?tournament_id=' . rawurlencode($tournamentId)) ?>"
+                    class="<?= e($secondaryClass) ?>">เชิญทีมงาน</a>
+                <button type="button" data-dialog-open aria-haspopup="dialog" aria-controls="staff-add"
+                    class="<?= e($primaryClass) ?>">เพิ่มทีมงาน</button>
+            </div>
         <?php endif; ?>
     </div>
 
@@ -926,7 +925,6 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
         $dialog = [
             'id' => 'staff-add',
             'title' => 'เพิ่มทีมงาน',
-            'description' => 'เพิ่มจากบัญชีผู้ใช้ที่พร้อมใช้งานในระบบ',
             'size' => 'md',
             'show_close' => false,
             'backdrop_close' => false,
@@ -935,6 +933,9 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
             'render' => static function () use (
 
                 $retryAdd,
+                $retryCreate,
+                $canCreateTestStaff,
+                $form,
                 $error,
                 $retryEmail,
                 $tournamentId,
@@ -969,11 +970,44 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
 
                 <input type="hidden"
                     name="action"
-                    value="add_staff">
+                    value="<?= $retryCreate ? 'create_test_staff' : 'add_staff' ?>">
 
+                <?php if ($canCreateTestStaff): ?>
+                    <label class="grid gap-2 text-menu font-medium">
+                        วิธีเพิ่มทีมงาน
+                        <select data-staff-mode class="<?= e($inputClass) ?>">
+                            <option value="add_staff">ค้นหาบัญชีเดิม</option>
+                            <option value="create_test_staff" <?= $retryCreate ? 'selected' : '' ?>>สร้างบัญชีทดสอบ</option>
+                        </select>
+                    </label>
+                    <fieldset data-new-account <?= $retryCreate ? '' : 'hidden disabled' ?> class="space-y-3">
+                        <label class="grid gap-2 text-menu font-medium">
+                            ชื่อผู้ใช้งาน
+                            <input name="display_name" required maxlength="160" autocomplete="off"
+                                value="<?= e($retryCreate ? $form['display_name'] : '') ?>" class="<?= e($inputClass) ?>">
+                        </label>
+                        <label class="grid gap-2 text-menu font-medium">
+                            อีเมล
+                            <input type="email" name="email" required maxlength="254" autocomplete="off"
+                                value="<?= e($retryCreate ? $retryEmail : '') ?>" class="<?= e($inputClass) ?>">
+                        </label>
+                        <div class="grid gap-2 text-menu font-medium">
+                            <label for="staff-test-password">รหัสผ่าน</label>
+                            <div class="flex items-center gap-2">
+                                <input id="staff-test-password" type="password" name="password" required minlength="15" maxlength="72"
+                                    autocomplete="new-password" aria-describedby="staff-test-password-help" class="<?= e($inputClass) ?>">
+                                <button type="button" data-toggle-staff-password aria-controls="staff-test-password"
+                                    class="<?= e($secondaryClass) ?> shrink-0">แสดงรหัสผ่าน</button>
+                            </div>
+                            <p id="staff-test-password-help" class="text-caption text-muted">อย่างน้อย 15 ตัวอักษร และไม่เกิน 72 ไบต์</p>
+                        </div>
+                    </fieldset>
+                <?php endif; ?>
+
+                <fieldset data-existing-account <?= $retryCreate ? 'hidden disabled' : '' ?> class="space-y-3">
                 <input type="hidden"
                     name="email"
-                    value="<?= e($retryEmail) ?>"
+                    value="<?= e($retryCreate ? '' : $retryEmail) ?>"
                     data-staff-email>
 
                 <!-- Account Search -->
@@ -988,7 +1022,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                             data-staff-search
                             maxlength="254"
                             autocomplete="off"
-                            autofocus
+                            <?= $retryCreate ? '' : 'autofocus' ?>
                             placeholder="ค้นหาจากชื่อหรืออีเมล"
                             class="<?= e($inputClass) ?>">
 
@@ -1058,6 +1092,8 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                     </button>
 
                 </div>
+
+                </fieldset>
 
                 <!-- Role Selection -->
 
@@ -1129,7 +1165,7 @@ $dangerClass = 'inline-flex min-h-control items-center justify-center rounded-co
                         disabled
                         class="<?= e($primaryClass) ?> disabled:cursor-not-allowed disabled:opacity-40">
 
-                        เพิ่มทีมงาน
+                        <?= $retryCreate ? 'สร้างบัญชีและเพิ่มทีมงาน' : 'เพิ่มทีมงาน' ?>
 
                     </button>
 

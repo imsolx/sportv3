@@ -16,6 +16,7 @@ final class TournamentStaffController
 {
     private const ACTIONS = [
         'add_staff',
+        'create_test_staff',
         'change_role',
         'update_status',
     ];
@@ -181,6 +182,10 @@ final class TournamentStaffController
 
                 return 'เพิ่มทีมงานสำเร็จ';
 
+            case 'create_test_staff':
+                $this->staff->createTestStaffForCurrentUser($tournamentId, $input);
+
+                return 'สร้างบัญชีทดสอบและเพิ่มทีมงานสำเร็จ';
 
             case 'change_role':
 
@@ -257,6 +262,8 @@ final class TournamentStaffController
         $data['can_edit'] =
             $context['can_edit'] === true;
 
+        $data['can_create_test_staff'] = $context['can_create_test_staff'] === true;
+
         return $data;
     }
 
@@ -276,15 +283,19 @@ final class TournamentStaffController
             return [];
         }
 
-        if ($action !== 'add_staff') {
+        if (!in_array($action, ['add_staff', 'create_test_staff'], true)) {
             return ['action' => $action];
         }
 
         $email = $input['email'] ?? '';
         $role = $input['role_code'] ?? '';
+        $name = $input['display_name'] ?? '';
 
         return [
             'action' => $action,
+
+            'display_name' => is_string($name) && strlen($name) <= 640 && preg_match('//u', $name) === 1
+                ? $name : '',
 
             'email' =>
             is_string($email)
@@ -388,7 +399,7 @@ final class TournamentStaffController
         // อนุญาตให้แก้ไขฟอร์มเพิ่มสมาชิกซ้ำ
 
         $retryAdd =
-            ($data['form']['action'] ?? '') === 'add_staff'
+            in_array($data['form']['action'] ?? '', ['add_staff', 'create_test_staff'], true)
             && $data['can_edit'];
 
         if (!$retryAdd) {

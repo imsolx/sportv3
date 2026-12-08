@@ -25,14 +25,45 @@
 
     const changeButton = find("[data-change-account]");
     const saveButton = find("[data-add-staff]");
+    const action = find('[name="action"]');
+    const mode = find("[data-staff-mode]");
+    const existingAccount = find("[data-existing-account]");
+    const newAccount = find("[data-new-account]");
+    const password = find('[name="password"]');
+    const togglePassword = find("[data-toggle-staff-password]");
 
     let controller = null;
     let submitting = false;
 
+    const creatingAccount = () => action.value === "create_test_staff";
+
     function updateButton() {
-        saveButton.disabled = submitting || !email.value || !find('[name="role_code"]:checked');
+        const hasAccount = creatingAccount()
+            ? Array.from(newAccount.querySelectorAll("input")).every((input) => input.value.trim() !== "")
+            : email.value !== "";
+        saveButton.disabled = submitting || !hasAccount || !find('[name="role_code"]:checked');
 
         searchButton.disabled = search.value.trim().length < 2 || controller !== null;
+    }
+
+    function setPasswordVisible(visible) {
+        password.type = visible ? "text" : "password";
+        togglePassword.textContent = visible ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน";
+    }
+
+    function applyMode() {
+        action.value = mode.value;
+        const create = creatingAccount();
+        existingAccount.hidden = existingAccount.disabled = create;
+        newAccount.hidden = newAccount.disabled = !create;
+
+        if (!create) {
+            password.value = "";
+            setPasswordVisible(false);
+        }
+
+        cancelRequest();
+        saveButton.textContent = create ? "สร้างบัญชีและเพิ่มทีมงาน" : "เพิ่มทีมงาน";
     }
 
     function showMessage(text) {
@@ -238,6 +269,13 @@
         search.focus();
     });
 
+    if (mode) {
+        mode.addEventListener("change", applyMode);
+        newAccount.addEventListener("input", updateButton);
+        togglePassword.addEventListener("click", () => setPasswordVisible(password.type === "password"));
+        applyMode();
+    }
+
     form.querySelectorAll('[name="role_code"]').forEach((radio) => {
         radio.addEventListener("change", updateButton);
     });
@@ -247,14 +285,14 @@
     // ==========================================
 
     form.addEventListener("submit", (event) => {
-        if (submitting || !email.value || !find('[name="role_code"]:checked')) {
+        if (saveButton.disabled) {
             event.preventDefault();
             return;
         }
 
         submitting = true;
 
-        saveButton.textContent = "กำลังเพิ่มทีมงาน...";
+        saveButton.textContent = creatingAccount() ? "กำลังสร้างบัญชี..." : "กำลังเพิ่มทีมงาน...";
 
         updateButton();
     });
@@ -263,6 +301,14 @@
         if (submitting) return;
 
         clearSelection();
+
+        if (mode) {
+            newAccount.querySelectorAll("input").forEach((input) => {
+                input.value = "";
+            });
+            mode.value = "add_staff";
+            applyMode();
+        }
 
         form.querySelectorAll('[name="role_code"]').forEach((radio) => {
             radio.checked = false;

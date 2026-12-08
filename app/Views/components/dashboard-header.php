@@ -247,11 +247,13 @@ $projectLogoUrl = 'tournament-media.php?tournament_id='
              4. Account Dropdown
         =================================== -->
 
+        <div class="ml-auto flex shrink-0 items-center gap-2">
+        <?php require BASE_PATH . '/app/Views/components/notifications-menu.php'; ?>
         <details
             id="dashboard-account"
             data-account-dropdown
 
-            class="group relative ml-auto shrink-0">
+            class="group relative shrink-0">
 
             <summary
                 class="flex min-h-control
@@ -425,6 +427,7 @@ $projectLogoUrl = 'tournament-media.php?tournament_id='
             </div>
 
         </details>
+        </div>
 
     </div>
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use PDO;
+use PDOException;
 use DomainException;
 use RuntimeException;
 use Throwable;
@@ -286,84 +287,92 @@ final class TournamentStaffRepository
                     );
                 }
 
-                // ตรวจสอบสมาชิกซ้ำ
-
-                $statement = $this->pdo->prepare(
-                    "SELECT staff_id
-
-                     FROM tournament_staff
-
-                     WHERE tournament_id = :tournament_id
-                       AND user_id = :user_id
-
-                     LIMIT 1 FOR UPDATE"
-                );
-
-                $statement->execute([
-                    'tournament_id' => $tournamentId,
-                    'user_id' => $userId,
-                ]);
-
-                if ($statement->fetchColumn() !== false) {
-
-                    throw new DomainException(
-                        'บัญชีนี้เป็นสมาชิกของโครงการอยู่แล้ว',
-                        409
-                    );
-                }
-
-                // เพิ่มสมาชิกภายในโครงการ
-
-                $statement = $this->pdo->prepare(
-                    "INSERT INTO tournament_staff (
-
-                        tournament_id,
-                        user_id,
-                        role_code,
-                        scope,
-                        status
-
-                     ) VALUES (
-
-                        :tournament_id,
-                        :user_id,
-                        :role_code,
-                        'TOURNAMENT',
-                        'ACTIVE'
-
-                     )"
-                );
-
-                $statement->execute([
-                    'tournament_id' => $tournamentId,
-                    'user_id' => $userId,
-                    'role_code' => $roleCode,
-                ]);
-
-                $staffId = (string) $this->pdo->lastInsertId();
-
-                if (!$this->validId($staffId)) {
-                    throw new RuntimeException(
-                        'Unable to retrieve staff ID.'
-                    );
-                }
-
-                $this->writeStaffAudit(
-                    $tournamentId,
-                    $actorUserId,
-                    $staffId,
-                    'tournament.staff.added',
-                    null,
-                    [
-                        'user_id' => (string) $userId,
-                        'role_code' => $roleCode,
-                        'status' => 'ACTIVE',
-                    ]
-                );
-
-                return $staffId;
+                return $this->insertStaff($tournamentId, $actorUserId, (string) $userId, $email, $roleCode);
             }
         );
+    }
+
+    public function createTestStaff(
+        string $tournamentId,
+        string $actorUserId,
+        string $email,
+        string $roleCode,
+        string $name,
+        string $passwordHash
+    ): string {
+        $this->assertManageableRole($roleCode);
+
+        return $this->writeTransaction(
+            $tournamentId,
+            $actorUserId,
+            function () use ($tournamentId, $actorUserId, $email, $roleCode, $name, $passwordHash): string {
+                $statement = $this->pdo->prepare(
+                    "INSERT INTO users (email, display_name, password_hash, scope, status, email_verified_at)
+                     VALUES (?, ?, ?, 'TOURNAMENT', 'ACTIVE', NULL)"
+                );
+                try {
+                    $statement->execute([$email, $name, $passwordHash]);
+                } catch (PDOException $exception) {
+                    if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+                        throw new DomainException('อีเมลนี้มีบัญชีอยู่แล้ว', 422);
+                    }
+                    throw $exception;
+                }
+
+                $userId = (string) $this->pdo->lastInsertId();
+                return $this->insertStaff($tournamentId, $actorUserId, $userId, $email, $roleCode, true);
+            }
+        );
+    }
+
+    private function insertStaff(
+        string $tournamentId,
+        string $actorUserId,
+        string $userId,
+        string $email,
+        string $roleCode,
+        bool $accountCreated = false
+    ): string {
+        $statement = $this->pdo->prepare(
+            'SELECT status FROM tournament_staff WHERE tournament_id = ? AND user_id = ? FOR UPDATE'
+        );
+        $statement->execute([$tournamentId, $userId]);
+        $existingStatus = $statement->fetchColumn();
+        if ($existingStatus !== false) {
+            $message = $existingStatus === 'ACTIVE'
+                ? 'บัญชีนี้เป็นสมาชิกของโครงการอยู่แล้ว'
+                : 'บัญชีนี้มีประวัติเป็นสมาชิก กรุณาคืนสถานะจากรายการทีมงาน';
+            throw new DomainException($message, 409);
+        }
+
+        $statement = $this->pdo->prepare(
+            "INSERT INTO tournament_staff (tournament_id, user_id, role_code, scope, status)
+             VALUES (?, ?, ?, 'TOURNAMENT', 'ACTIVE')"
+        );
+        $statement->execute([$tournamentId, $userId, $roleCode]);
+        $staffId = (string) $this->pdo->lastInsertId();
+        if (!$this->validId($staffId)) {
+            throw new RuntimeException('Unable to retrieve staff ID.');
+        }
+
+        // Invitation writes take the same tournament lock before touching this account.
+        $statement = $this->pdo->prepare(
+            "UPDATE invitations SET status = 'REVOKED'
+             WHERE tournament_id = ? AND scope = 'TOURNAMENT' AND email = ? AND status = 'PENDING'"
+        );
+        $statement->execute([$tournamentId, $email]);
+        $revokedInvitations = $statement->rowCount();
+
+        (new NotificationRepository($this->pdo))->insertMembershipAdded($userId, $tournamentId, $roleCode);
+        $this->writeStaffAudit($tournamentId, $actorUserId, $staffId, 'tournament.staff.added', null, [
+            'user_id' => $userId,
+            'role_code' => $roleCode,
+            'status' => 'ACTIVE',
+            'account_created' => $accountCreated,
+            'revoked_invitations' => $revokedInvitations,
+        ]);
+
+        return $staffId;
     }
 
 
