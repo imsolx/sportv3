@@ -39,9 +39,19 @@ final class TournamentService
     {
         $user = $this->requireTournamentUser();
 
-        return $this->tournaments->findAllForUser(
+        $tournaments = $this->tournaments->findAllForUser(
             (string) $user['user_id']
         );
+
+        if (isset($_SESSION['role_preview'])) {
+            $tournaments = array_values(array_filter(
+                $tournaments,
+                static fn (array $tournament): bool =>
+                    (string) $tournament['tournament_id'] === (string) $user['tournament_id']
+            ));
+        }
+
+        return $tournaments;
     }
 
 

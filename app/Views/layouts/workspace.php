@@ -109,6 +109,8 @@ if ($cssVersion !== false) {
                sm:px-6 sm:py-8
                lg:px-8">
 
+        <?php require dirname(__DIR__) . '/components/role-preview.php'; ?>
+
         <?= $content ?>
 
     </main>

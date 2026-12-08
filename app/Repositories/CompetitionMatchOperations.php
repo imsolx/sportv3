@@ -11,31 +11,330 @@ use PDO;
 
 trait CompetitionMatchOperations
 {
-    public function readAssignedMatches(string $tid, string $uid, ?string $sid): array
-    {
-        $staff = $this->query("SELECT s.staff_id FROM tournament_staff s
-            JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
-            JOIN role_permissions p ON p.role_code = s.role_code AND p.scope = s.scope
-            WHERE s.tournament_id = ? AND s.user_id = ? AND s.scope = 'TOURNAMENT'
-            AND s.role_code = 'MATCH_OFFICIAL' AND s.status = 'ACTIVE' AND u.status = 'ACTIVE'
-            AND p.permission_code = 'tournament.results.write'", [$tid, $uid])->fetchColumn();
+
+    /**
+     * อ่านรายการแมตช์ที่ได้รับมอบหมาย
+     *
+     * - ตรวจสอบสิทธิ์ Match Official
+     * - อ่านข้อมูลการแข่งขันและทีม
+     * - ตรวจสอบหน้าที่สำหรับเปิดหน้าบันทึกผล
+     *
+     * ใช้สำหรับ Assigned Matches และ Result Management
+     */
+    public function readAssignedMatches(
+        string $tid,
+        string $uid,
+        ?string $sid
+    ): array {
+
+        // ==========================================
+        // 1. ตรวจสอบสิทธิ์ระดับโครงการ
+        // ==========================================
+
+        $staff = $this->query(
+
+            "SELECT s.staff_id
+
+         FROM tournament_staff s
+
+         JOIN users u
+           ON u.user_id = s.user_id
+          AND u.scope = s.scope
+
+         JOIN role_permissions rp
+           ON rp.role_code = s.role_code
+          AND rp.scope = s.scope
+
+         WHERE s.tournament_id = ?
+           AND s.user_id = ?
+           AND s.scope = 'TOURNAMENT'
+           AND s.role_code = 'MATCH_OFFICIAL'
+           AND s.status = 'ACTIVE'
+           AND u.status = 'ACTIVE'
+           AND rp.permission_code =
+               'tournament.results.write'
+
+         LIMIT 1",
+
+            [$tid, $uid]
+
+        )->fetchColumn();
+
         if ($staff === false) {
-            throw new DomainException('ไม่มีสิทธิ์ดูแมตช์ที่ได้รับมอบหมาย', 403);
+
+            throw new DomainException(
+                'ไม่มีสิทธิ์ดูแมตช์ที่ได้รับมอบหมาย',
+                403
+            );
         }
-        $sport = $sid === null ? '' : ' AND m.tournament_sport_id = ?';
-        $params = $sid === null ? [$tid, $staff] : [$tid, $staff, $sid];
-        return $this->query("SELECT m.match_id, m.round_no, m.starts_at, m.ends_at, m.status,
-                cs.name AS stage_name, ts.display_name AS sport_name, v.name AS venue_name,
-                t.name AS team_name, p.slot_no, p.lane_label
-            FROM matches m
-            JOIN competition_stages cs ON cs.stage_id = m.stage_id
-            JOIN tournament_sports ts ON ts.tournament_sport_id = m.tournament_sport_id
-            LEFT JOIN venues v ON v.tournament_id = m.tournament_id AND v.venue_id = m.venue_id
-            LEFT JOIN match_participants p ON p.match_id = m.match_id
-            LEFT JOIN team_sport_entries e ON e.entry_id = p.entry_id
-            LEFT JOIN teams t ON t.tournament_id = e.tournament_id AND t.team_id = e.team_id
-            WHERE m.tournament_id = ? AND EXISTS (SELECT 1 FROM match_officials o WHERE o.match_id = m.match_id AND o.staff_id = ?)
-            $sport ORDER BY m.starts_at IS NULL, m.starts_at, m.match_id, p.slot_no", $params)->fetchAll();
+
+
+        // ==========================================
+        // 2. กำหนดขอบเขตรายการกีฬา
+        // ==========================================
+
+        $sport = $sid === null
+
+            ? ''
+
+            : ' AND m.tournament_sport_id = ?';
+
+
+        $params = [
+
+            $tid,
+
+            $staff,
+
+            $uid,
+
+        ];
+
+        if ($sid !== null) {
+
+            $params[] = $sid;
+        }
+
+
+        // ==========================================
+        // 3. อ่านข้อมูลแมตช์ที่ได้รับมอบหมาย
+        // ==========================================
+
+        return $this->query(
+
+            "SELECT
+
+            m.match_id,
+
+            m.tournament_id,
+
+            m.tournament_sport_id,
+
+            m.match_code,
+
+            m.round_no,
+
+            m.starts_at,
+
+            m.ends_at,
+
+            m.status,
+
+            cs.name AS stage_name,
+
+            ts.display_name AS sport_name,
+
+            v.name AS venue_name,
+
+            r.scoring_mode,
+
+            t.name AS team_name,
+
+            p.slot_no,
+
+            p.lane_label,
+
+
+            -- ตรวจสอบหน้าที่สำหรับเข้าหน้าบันทึกผล
+
+            EXISTS (
+
+                SELECT 1
+
+                FROM match_officials mo
+
+                JOIN sport_staff_assignments a
+
+                  ON a.tournament_id =
+                     mo.tournament_id
+
+                 AND a.tournament_sport_id =
+                     mo.tournament_sport_id
+
+                 AND a.staff_id = mo.staff_id
+
+                 AND a.duty = mo.duty
+
+                WHERE mo.tournament_id =
+                      m.tournament_id
+
+                  AND mo.tournament_sport_id =
+                      m.tournament_sport_id
+
+                  AND mo.match_id = m.match_id
+
+                  AND mo.staff_id = s.staff_id
+
+                  AND mo.duty IN (
+                      'SCORER',
+                      'REFEREE'
+                  )
+
+            ) AS can_open_result
+
+
+         FROM matches m
+
+
+         -- ตรวจสอบสมาชิกและสิทธิ์ซ้ำ
+
+         JOIN tournament_staff s
+
+           ON s.tournament_id = m.tournament_id
+
+         JOIN users u
+
+           ON u.user_id = s.user_id
+
+          AND u.scope = s.scope
+
+         JOIN role_permissions rp
+
+           ON rp.role_code = s.role_code
+
+          AND rp.scope = s.scope
+
+
+         -- ข้อมูลรอบการแข่งขัน
+
+         JOIN competition_stages cs
+
+           ON cs.tournament_id =
+              m.tournament_id
+
+          AND cs.tournament_sport_id =
+              m.tournament_sport_id
+
+          AND cs.stage_id = m.stage_id
+
+
+         -- ข้อมูลกีฬา
+
+         JOIN tournament_sports ts
+
+           ON ts.tournament_id =
+              m.tournament_id
+
+          AND ts.tournament_sport_id =
+              m.tournament_sport_id
+
+
+         -- ใช้กติกาที่ผูกกับแมตช์จริง
+
+         JOIN sport_rules r
+
+           ON r.tournament_id =
+              m.tournament_id
+
+          AND r.tournament_sport_id =
+              m.tournament_sport_id
+
+          AND r.rule_id = m.rule_id
+
+
+         -- ข้อมูลสนาม
+
+         LEFT JOIN venues v
+
+           ON v.tournament_id =
+              m.tournament_id
+
+          AND v.venue_id = m.venue_id
+
+
+         -- ข้อมูลผู้เข้าร่วมแมตช์
+
+         LEFT JOIN match_participants p
+
+           ON p.tournament_id =
+              m.tournament_id
+
+          AND p.tournament_sport_id =
+              m.tournament_sport_id
+
+          AND p.stage_id = m.stage_id
+
+          AND p.match_id = m.match_id
+
+
+         -- ข้อมูลการเข้าร่วมกีฬา
+
+         LEFT JOIN team_sport_entries e
+
+           ON e.tournament_id =
+              p.tournament_id
+
+          AND e.tournament_sport_id =
+              p.tournament_sport_id
+
+          AND e.entry_id = p.entry_id
+
+
+         -- ข้อมูลทีม
+
+         LEFT JOIN teams t
+
+           ON t.tournament_id =
+              e.tournament_id
+
+          AND t.team_id = e.team_id
+
+
+         WHERE m.tournament_id = ?
+
+           AND s.staff_id = ?
+
+           AND s.user_id = ?
+
+           AND s.scope = 'TOURNAMENT'
+
+           AND s.role_code = 'MATCH_OFFICIAL'
+
+           AND s.status = 'ACTIVE'
+
+           AND u.status = 'ACTIVE'
+
+           AND rp.permission_code =
+               'tournament.results.write'
+
+
+           -- แสดงเฉพาะแมตช์ที่ได้รับมอบหมาย
+
+           AND EXISTS (
+
+               SELECT 1
+
+               FROM match_officials o
+
+               WHERE o.tournament_id =
+                     m.tournament_id
+
+                 AND o.tournament_sport_id =
+                     m.tournament_sport_id
+
+                 AND o.match_id = m.match_id
+
+                 AND o.staff_id = s.staff_id
+
+           )
+
+
+         $sport
+
+
+         ORDER BY
+
+             m.starts_at IS NULL,
+
+             m.starts_at,
+
+             m.match_id,
+
+             p.slot_no",
+
+            $params
+
+        )->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private function matchOperationsData(string $tid, string $sid): array
