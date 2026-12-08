@@ -29,9 +29,17 @@ final class TournamentStatusController
             'title' => 'จัดการสถานะทัวร์นาเมนท์',
             'tournament' => null,
             'form' => [],
+
             'allowed_targets' => [],
             'blocked_targets' => [],
+
+            // Competition Lifecycle Readiness
+            'readiness' => [],
+            'blocked_reasons' => [],
+            'is_role_preview' => false,
+
             'error' => '',
+
             'can_edit' => false,
             'conflict' => false,
             'requires_login' => false,
@@ -56,29 +64,156 @@ final class TournamentStatusController
                 throw new RuntimeException('Missing or invalid status revision.');
             }
 
-            $targets = $this->policy->allowedTargets((string) $tournament['status']);
-            // ตัวกรองเพื่อแสดง UI เท่านั้น; Repository ตรวจ Readiness ซ้ำเสมอ
-            $data['allowed_targets'] = array_values(array_intersect(
-                $targets,
-                ['CANCELLED', 'ARCHIVED']
-            ));
-            $data['blocked_targets'] = array_values(array_diff($targets, $data['allowed_targets']));
-            $data['can_edit'] = $data['allowed_targets'] !== [];
+
+            // ==========================================
+            // 3. Request Protection
+            // ==========================================
+
+            $data['is_role_preview'] =
+                $this->statuses->isReadOnlyPreview();
+
+            // ตรวจ POST ก่อนเรียก Readiness Repository
+
+            if ($method === 'POST') {
+
+                $csrf = $_POST['csrf_token'] ?? null;
+
+                if (
+                    !is_string($csrf)
+                    || !\csrf_valid($csrf)
+                ) {
+
+                    throw new DomainException(
+                        'คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่',
+                        403
+                    );
+                }
+
+                if ($data['is_role_preview']) {
+
+                    throw new DomainException(
+                        'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
+                        403
+                    );
+                }
+            }
+
+
+            // ==========================================
+            // 4. Resolve Lifecycle Actions
+            // ==========================================
+
+            $targets = $this->policy->allowedTargets(
+                (string) $tournament['status']
+            );
+
+            foreach ($targets as $target) {
+
+                // 4.1 สถานะที่รองรับ Readiness จริงแล้ว
+
+                if (
+                    in_array(
+                        $target,
+                        ['PUBLISHED', 'ONGOING'],
+                        true
+                    )
+                ) {
+
+                    $readiness =
+                        $this->statuses->inspectReadinessForCurrentUser(
+
+                            $tournamentId,
+
+                            $revision,
+
+                            $target
+                        );
+
+                    $data['readiness'][$target] = $readiness;
+
+                    if ($readiness['can_transition'] === true) {
+
+                        $data['allowed_targets'][] = $target;
+                    } else {
+
+                        $data['blocked_targets'][] = $target;
+
+                        if ($data['is_role_preview']) {
+
+                            $data['blocked_reasons'][$target] =
+                                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
+                        } else {
+
+                            $data['blocked_reasons'][$target] =
+                                'ข้อมูลการแข่งขันยังไม่พร้อมดำเนินการ';
+                        }
+                    }
+
+                    continue;
+                }
+
+
+                // 4.2 รักษาพฤติกรรม CANCELLED / ARCHIVED เดิม
+
+                if (
+                    in_array(
+                        $target,
+                        ['CANCELLED', 'ARCHIVED'],
+                        true
+                    )
+                ) {
+
+                    if ($data['is_role_preview']) {
+
+                        $data['blocked_targets'][] = $target;
+
+                        $data['blocked_reasons'][$target] =
+                            'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
+                    } else {
+
+                        $data['allowed_targets'][] = $target;
+                    }
+
+                    continue;
+                }
+
+
+                // 4.3 สถานะที่ระบบยังไม่รองรับ
+                // Fail Closed จนกว่า Result Review จะพร้อม
+
+                $data['blocked_targets'][] = $target;
+
+                $data['blocked_reasons'][$target] =
+                    $target === 'COMPLETED'
+
+                    ? 'ระบบตรวจสอบและอนุมัติผลการแข่งขันยังไม่พร้อมใช้งาน'
+
+                    : 'ยังไม่รองรับการเปลี่ยนสถานะนี้';
+            }
+
+
+            // ==========================================
+            // 5. Prepare View Context
+            // ==========================================
+
+            $data['can_edit'] =
+                !$data['is_role_preview']
+                && $data['allowed_targets'] !== [];
+
             $data['form'] = [
                 'status_revision' => $revision,
                 'target_status' => '',
                 'reason' => '',
             ];
 
+
+            // GET อ่านข้อมูลอย่างเดียว
+
             if ($method === 'GET') {
+
                 return $data;
             }
 
-            // 3. CSRF และข้อมูลฟอร์ม
-            $csrf = $_POST['csrf_token'] ?? null;
-            if (!is_string($csrf) || !\csrf_valid($csrf)) {
-                throw new DomainException('คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่', 403);
-            }
 
             // เก็บข้อมูลสำหรับแสดงซ้ำเท่านั้น ไม่ใช้ข้อมูลที่ตัดทอนในการบันทึก
             $data['form'] = $this->formForDisplay($_POST);
@@ -97,12 +232,11 @@ final class TournamentStatusController
             ];
             $data['http_status'] = 303;
             $data['redirect'] = 'tournament-management.php?tournament_id=' . rawurlencode($id);
-            $data['can_edit'] = false;
-            $data['form'] = [];
-            $data['allowed_targets'] = [];
-            $data['blocked_targets'] = [];
-            $data['tournament'] = null; // ไม่ส่ง snapshot เก่าหลัง Commit
-            return $data;
+
+            // ล้างข้อมูล Snapshot เดิมหลัง Commit
+            // โดยรักษา HTTP Status และ Redirect ไว้
+
+            return $this->clearProtectedData($data);
         } catch (DomainException $exception) {
             // 5. Domain errors: ไม่เปิดเผยข้อมูลเมื่อสิทธิ์ไม่ผ่าน
             $code = $exception->getCode();
@@ -117,20 +251,42 @@ final class TournamentStatusController
                 return $this->clearProtectedData($data);
             }
 
+
             if ($code === 409) {
-                // ทั้ง stale revision และเงื่อนไขสถานะที่ไม่ผ่าน
+
+                // ข้อมูลเปลี่ยนแปลงหรือ Readiness ไม่ผ่าน
+                // ต้องโหลด Snapshot ใหม่ก่อนดำเนินการ
+
                 $data['conflict'] = true;
                 $data['can_edit'] = false;
+
                 $data['allowed_targets'] = [];
+                $data['blocked_targets'] = [];
+
+                $data['readiness'] = [];
+                $data['blocked_reasons'] = [];
             } elseif ($code === 422) {
-                // ห้ามเปลี่ยน revision เก่าเป็นค่าล่าสุดโดยอัตโนมัติ
-                $postedRevision = $data['form']['status_revision'] ?? '';
-                $actualRevision = $data['tournament']['status_revision'] ?? null;
+
+                // ห้ามแทน Revision เก่าด้วยค่าล่าสุดอัตโนมัติ
+
+                $postedRevision =
+                    $data['form']['status_revision'] ?? '';
+
+                $actualRevision =
+                    $data['tournament']['status_revision'] ?? null;
+
                 if ($postedRevision !== $actualRevision) {
+
                     $data['can_edit'] = false;
+
                     $data['allowed_targets'] = [];
+                    $data['blocked_targets'] = [];
+
+                    $data['readiness'] = [];
+                    $data['blocked_reasons'] = [];
                 }
             }
+
             return $data;
         } catch (Throwable $exception) {
             return $this->internalError($data, $exception);
@@ -157,15 +313,25 @@ final class TournamentStatusController
             && (strlen($value) < 20 || strcmp($value, '18446744073709551615') <= 0);
     }
 
+
     private function clearProtectedData(array $data): array
     {
         $data['tournament'] = null;
         $data['form'] = [];
+
         $data['can_edit'] = false;
+
         $data['allowed_targets'] = [];
         $data['blocked_targets'] = [];
+
+        // ล้างข้อมูลการแข่งขันที่ได้รับการป้องกัน
+
+        $data['readiness'] = [];
+        $data['blocked_reasons'] = [];
+
         return $data;
     }
+
 
     private function internalError(array $data, Throwable $exception): array
     {

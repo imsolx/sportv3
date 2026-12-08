@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/** @var array $data */
+
 /**
  * Phase 3.8.1 — Assigned Match Integration
  *
@@ -360,7 +362,7 @@ $scoringLabels = [
                                     aria-hidden="true">
                                 </i>
 
-                                <p class="break-words
+                                <p class="wrap-break-word
                                           text-menu
                                           font-medium">
 
@@ -395,7 +397,7 @@ $scoringLabels = [
                                     aria-hidden="true">
                                 </i>
 
-                                <p class="break-words
+                                <p class="wrap-break-word
                                           text-menu
                                           font-medium">
 
@@ -437,7 +439,7 @@ $scoringLabels = [
                                     </span>
 
                                     <span class="min-w-0
-                                                 break-words">
+                                                 wrap-break-word">
 
                                         <?= e($teamName) ?>
 

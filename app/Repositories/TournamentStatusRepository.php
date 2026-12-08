@@ -31,6 +31,87 @@ final class TournamentStatusRepository
 
 
     // ==========================================
+    // Read Lifecycle Readiness
+    // ==========================================
+
+    public function inspectReadiness(
+        string $tournamentId,
+        string $userId,
+        string $expectedRevision,
+        string $targetStatus
+    ): array {
+
+        if (
+            !$this->validId($tournamentId)
+            || !$this->validId($userId)
+        ) {
+            throw new DomainException(
+                'ข้อมูลอ้างอิงโครงการไม่ถูกต้อง',
+                404
+            );
+        }
+
+        if (!$this->validId($expectedRevision)) {
+            throw new DomainException(
+                'หมายเลขเวอร์ชันสถานะไม่ถูกต้อง',
+                422
+            );
+        }
+
+        if (!in_array($targetStatus, ['PUBLISHED', 'ONGOING'], true)) {
+            throw new DomainException(
+                'สถานะนี้ยังไม่รองรับ Readiness',
+                422
+            );
+        }
+
+        if ($this->pdo->inTransaction()) {
+            throw new RuntimeException(
+                'Unexpected active transaction.'
+            );
+        }
+
+        $this->pdo->beginTransaction();
+
+        try {
+            $current = $this->findEditableForUpdate($tournamentId, $userId);
+
+            if ($current === null) {
+                throw new DomainException(
+                    'คุณไม่มีสิทธิ์จัดการสถานะทัวร์นาเมนท์นี้',
+                    403
+                );
+            }
+
+            if ((string) $current['status_revision'] !== $expectedRevision) {
+                throw new DomainException(
+                    'สถานะทัวร์นาเมนท์มีการเปลี่ยนแปลง กรุณาโหลดข้อมูลล่าสุด',
+                    409
+                );
+            }
+
+            $this->policy->assertTransition(
+                (string) $current['status'],
+                $targetStatus
+            );
+
+            $lifecycle = new TournamentLifecycleRepository($this->pdo);
+            $result = $lifecycle->inspect($tournamentId, $targetStatus);
+
+            $this->pdo->commit();
+
+            return $result;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $exception;
+        }
+    }
+
+
+    // ==========================================
     // 1. Update Tournament Status
     // ==========================================
 
@@ -125,13 +206,19 @@ final class TournamentStatusRepository
             );
 
 
+
             // ==================================
             // 5. Readiness Protection
             // ==================================
 
-            $this->assertReadiness(
+            // ตรวจความพร้อมภายใน Transaction
+            // และรับรายการกีฬาที่ผ่านเงื่อนไขทั้งหมด
+
+            $sportIds = $this->assertReadiness(
+                $tournamentId,
                 $targetStatus
             );
+
 
 
             // ==================================
@@ -233,16 +320,26 @@ final class TournamentStatusRepository
 
             ];
 
+
             $this->writeAuditLog(
-
                 $tournamentId,
-
                 $userId,
-
                 $before,
-
                 $after
+            );
 
+            // ==================================
+            // Synchronize Sport Lifecycle
+            // ==================================
+
+            // เปลี่ยนสถานะกีฬาที่ผ่าน Readiness
+            // โดยใช้ Transaction เดียวกับ Tournament
+
+            $this->updateSportStatuses(
+                $tournamentId,
+                $userId,
+                $sportIds,
+                $targetStatus
             );
 
             $this->pdo->commit();
@@ -412,27 +509,98 @@ final class TournamentStatusRepository
     // 11. Readiness Protection
     // ==========================================
 
-    private function assertReadiness(
-        string $targetStatus
-    ): void {
 
-        // Fail Closed:
-        // ยังไม่อนุญาตสถานะที่ต้องตรวจสอบ
-        // ความพร้อมจากโมดูลที่พัฒนาไม่ครบ
+    private function assertReadiness(
+        string $tournamentId,
+        string $targetStatus
+    ): array {
+
+        // รักษาพฤติกรรมการยกเลิกและเก็บประวัติเดิม
 
         if (
-            !in_array(
+            in_array(
                 $targetStatus,
                 ['CANCELLED', 'ARCHIVED'],
                 true
             )
         ) {
+            return [];
+        }
 
+        // เปิดเฉพาะสถานะที่มี Readiness รองรับแล้ว
+
+        if (
+            !in_array(
+                $targetStatus,
+                ['PUBLISHED', 'ONGOING'],
+                true
+            )
+        ) {
             throw new DomainException(
-                'ยังไม่สามารถเปลี่ยนสถานะได้ '
-                    . 'เนื่องจากระบบตรวจสอบความพร้อม'
-                    . 'ยังไม่เปิดใช้งาน',
+                'ยังไม่สามารถสิ้นสุดการแข่งขันได้ '
+                    . 'เนื่องจากระบบตรวจสอบผลการแข่งขัน'
+                    . 'ยังไม่พร้อมใช้งาน',
                 409
+            );
+        }
+
+        // ใช้ PDO Connection เดียวกับ Transaction ปัจจุบัน
+
+        $lifecycle = new TournamentLifecycleRepository(
+            $this->pdo
+        );
+
+        return $lifecycle->assertReady(
+            $tournamentId,
+            $targetStatus
+        );
+    }
+
+
+
+    private function updateSportStatuses(
+        string $tournamentId,
+        string $userId,
+        array $sportIds,
+        string $targetStatus
+    ): void {
+        if ($sportIds === []) {
+            return;
+        }
+
+        [$currentSportStatus, $nextSportStatus] = match ($targetStatus) {
+            'PUBLISHED' => ['PREPARING', 'SCHEDULED'],
+            'ONGOING' => ['SCHEDULED', 'ONGOING'],
+            default => throw new RuntimeException('Unsupported sport lifecycle transition.'),
+        };
+
+        $statement = $this->pdo->prepare(
+            "UPDATE tournament_sports
+             SET competition_status = :next_status
+             WHERE tournament_id = :tournament_id
+               AND tournament_sport_id = :sport_id
+               AND is_active = 1
+               AND competition_status = :current_status"
+        );
+
+        foreach ($sportIds as $sportId) {
+            $statement->execute([
+                'next_status' => $nextSportStatus,
+                'tournament_id' => $tournamentId,
+                'sport_id' => $sportId,
+                'current_status' => $currentSportStatus,
+            ]);
+
+            if ($statement->rowCount() !== 1) {
+                throw new RuntimeException('Unable to update tournament sport status.');
+            }
+
+            $this->writeAuditLog(
+                $tournamentId,
+                $userId,
+                ['competition_status' => $currentSportStatus],
+                ['competition_status' => $nextSportStatus],
+                $sportId
             );
         }
     }
@@ -442,12 +610,15 @@ final class TournamentStatusRepository
     // 12. Write Status Audit Log
     // ==========================================
 
+
     private function writeAuditLog(
         string $tournamentId,
         string $userId,
         array $before,
-        array $after
+        array $after,
+        ?string $sportId = null
     ): void {
+
 
         $jsonOptions =
 
@@ -501,12 +672,17 @@ final class TournamentStatusRepository
 
             'tournament_id' => $tournamentId,
 
-            'action_code' =>
-            'tournament.status.updated',
 
-            'entity_table' => 'tournaments',
+            'action_code' => $sportId === null
+                ? 'tournament.status.updated'
+                : 'tournament.sport.status.updated',
 
-            'entity_key' => $tournamentId,
+            'entity_table' => $sportId === null
+                ? 'tournaments'
+                : 'tournament_sports',
+
+            'entity_key' => $sportId ?? $tournamentId,
+
 
             'before_json' => json_encode(
                 $before,

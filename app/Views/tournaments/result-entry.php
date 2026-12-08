@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/** @var array $data */
+
 /**
  * Phase 3.8.1 — Result Entry View
  *
@@ -509,7 +511,7 @@ $scoreInputClass = '
 
                             </p>
 
-                            <h3 class="min-h-12 break-words
+                            <h3 class="min-h-12 wrap-break-word
                                        text-card-title
                                        font-semibold">
 
