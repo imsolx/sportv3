@@ -109,13 +109,16 @@ return [
     ],
 
 
+
     // ==========================================
     // 3. Match Official
     // ==========================================
 
     'MATCH_OFFICIAL' => [
 
-        // แสดงรายการแมตช์ในบริบทของการบันทึกผล
+        // รายการแมตช์และการเข้าสู่หน้าบันทึกผล
+        // ใช้เมนูเดียวเพื่อลด Navigation ซ้ำซ้อน
+
         [
             'key' => 'assigned-matches',
             'label' => 'แมตช์ที่ได้รับมอบหมาย',
@@ -123,14 +126,8 @@ return [
             'permission' => 'tournament.results.write',
         ],
 
-        [
-            'key' => 'results-write',
-            'label' => 'บันทึกผลการแข่งขัน',
-            'icon' => 'fa-solid fa-clipboard-list',
-            'permission' => 'tournament.results.write',
-        ],
-
     ],
+
 
 
     // ==========================================
