@@ -14,7 +14,7 @@ use App\Services\TournamentResultReviewService;
  *
  * - GET: อ่านรายการและรายละเอียดผลการแข่งขัน
  * - POST: APPROVE / REJECT / REQUEST_CHANGES
- * - ตรวจ Session, Role Preview และ CSRF
+ * - ตรวจ Session และ CSRF
  * - รองรับ Pagination, Flash Message และ PRG
  * - รักษา Result Version และ Dashboard Layout
  */
@@ -238,17 +238,6 @@ try {
             throw new DomainException(
                 'กรุณาเข้าสู่ระบบ',
                 401
-            );
-        }
-
-
-        // 9.2 Role Preview Protection
-
-        if (isset($_SESSION['role_preview'])) {
-
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
             );
         }
 
@@ -531,8 +520,6 @@ try {
 
     if (
         $method === 'GET'
-
-        && !$data['is_role_preview']
 
         && is_array($notice)
 

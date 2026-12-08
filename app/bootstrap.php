@@ -33,13 +33,5 @@ require_once BASE_PATH . '/app/Support/helpers.php';
 
 \App\Core\Session::start();
 
-if (
-    isset($_SESSION['role_preview'])
-    && !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)
-    && !in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), ['role-preview.php', 'logout.php'], true)
-) {
-    http_response_code(403);
-    header('Cache-Control: no-store');
-    header('Content-Type: text/plain; charset=UTF-8');
-    exit('โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น');
-}
+// Clear the retired mode from sessions created by earlier versions.
+unset($_SESSION['role_preview']);

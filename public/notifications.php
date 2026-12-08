@@ -13,14 +13,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 try {
     $auth = require dirname(__DIR__) . '/app/bootstrap-auth.php';
-    $user = $auth->signedInUser();
+    $user = $auth->currentUser();
     if ($user === null) {
         header('Location: login.php', true, 303);
         exit;
     }
 
     $csrf = $_POST['csrf_token'] ?? null;
-    if (isset($_SESSION['role_preview']) || $user['scope'] !== 'TOURNAMENT'
+    if ($user['scope'] !== 'TOURNAMENT'
         || !is_string($csrf) || !csrf_valid($csrf)) {
         throw new DomainException('ไม่สามารถดำเนินการกับการแจ้งเตือนนี้ได้', 403);
     }

@@ -75,8 +75,7 @@ final class TournamentSportSetupService
         return $data + $context + [
             'can_edit' =>
             $context['tournament']['status'] === 'DRAFT'
-                && $data['sport']['competition_status'] === 'PREPARING'
-                && !isset($_SESSION['role_preview']),
+                && $data['sport']['competition_status'] === 'PREPARING',
         ];
     }
 
@@ -91,9 +90,6 @@ final class TournamentSportSetupService
         $action = $input['action'] ?? null;
 
         if ($action === 'save_scheduling_defaults') {
-            if (isset($_SESSION['role_preview'])) {
-                throw new DomainException('โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น', 403);
-            }
             $version = $input['expected_sport_version'] ?? null;
             if (!is_string($version) || !preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}\z/', $version)) {
                 throw new DomainException('กรุณาโหลดข้อมูลรายการกีฬาใหม่', 422);

@@ -112,10 +112,6 @@ if ($jsVersion !== false) {
                    bg-surface p-6
                    shadow-sm sm:p-8">
 
-            <?php if (isset($data['user']) || isset($_SESSION['role_preview'])): ?>
-                <?php require dirname(__DIR__) . '/components/role-preview.php'; ?>
-            <?php endif; ?>
-
             <?= $content ?>
 
         </section>

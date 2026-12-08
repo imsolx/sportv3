@@ -112,14 +112,6 @@ try {
             throw new DomainException('กรุณาเข้าสู่ระบบ', 401);
         }
 
-        // Role Preview ต้องไม่สามารถเขียนฐานข้อมูลได้
-        if (isset($_SESSION['role_preview'])) {
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
-            );
-        }
-
         if (post_body_too_large()) {
             throw new DomainException(
                 'ข้อมูลมีขนาดเกินกำหนด',
@@ -187,7 +179,6 @@ try {
 
     if (
         $method === 'GET'
-        && !$data['is_role_preview']
         && is_array($notice)
         && ($notice['url'] ?? '') === $url
         && ($notice['user_id'] ?? '') ===

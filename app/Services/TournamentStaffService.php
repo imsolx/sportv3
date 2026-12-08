@@ -63,7 +63,7 @@ final class TournamentStaffService
             'tournament' => $tournament,
             'staff' => $members,
             'can_edit' =>
-            $tournament['status'] === 'DRAFT' && !isset($_SESSION['role_preview']),
+            $tournament['status'] === 'DRAFT',
             'can_create_test_staff' => $this->testProvisioningEnabled,
             'manageable_roles' =>
             self::MANAGEABLE_ROLES,
@@ -328,10 +328,6 @@ final class TournamentStaffService
     private function getEditableContext(
         string $tournamentId
     ): array {
-        if (isset($_SESSION['role_preview'])) {
-            throw new DomainException('โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น', 403);
-        }
-
         $context = $this->getAuthorizedContext(
             $tournamentId
         );

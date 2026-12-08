@@ -169,7 +169,7 @@ try {
 
             if ($transitionPosted) {
                 $lifecycle = $loadLifecycle();
-                if ($lifecycle->isReadOnlyPreview() || $lifecycle->getForCurrentUser($tid)['role_code'] !== 'OPERATION_ADMIN') {
+                if ($lifecycle->getForCurrentUser($tid)['role_code'] !== 'OPERATION_ADMIN') {
                     throw new DomainException('เฉพาะผู้จัดการโครงการที่มีสิทธิ์เท่านั้นที่เปลี่ยนสถานะได้', 403);
                 }
                 $target = $_POST['target_status'] ?? null;
@@ -252,7 +252,6 @@ try {
     $data['workspace_tab'] = $tab;
     $data['schedule_filters'] = $filters;
     $data['can_manage_lifecycle'] = $data['role_code'] === 'OPERATION_ADMIN'
-        && !isset($_SESSION['role_preview'])
         && $permissions->hasTournamentPermission((string) $data['user']['user_id'], $tid, 'tournament.manage');
     $data['lifecycle_target'] = match ($data['tournament']['status']) {
         'DRAFT' => 'PUBLISHED',

@@ -60,12 +60,9 @@ $pageUrl = $data['page_url'];
 $notice = (string) ($data['notice'] ?? '');
 $error = (string) ($data['error'] ?? '');
 
-$isPreview = $data['is_role_preview'] === true;
-
 $isAdmin = $data['role_code'] === 'OPERATION_ADMIN';
 
 $canEdit = $data['can_edit'] === true
-    && !$isPreview
     && $sport !== null;
 
 $csrf = $canEdit ? $data['csrf_token'] : '';
@@ -435,11 +432,7 @@ $uniqueStaffCount = count(
 
                 <p>
 
-                    <?php if ($isPreview): ?>
-
-                        โหมดทดสอบบทบาทสามารถอ่านข้อมูลได้เท่านั้น
-
-                    <?php elseif (!$sportActive): ?>
+                    <?php if (!$sportActive): ?>
 
                         รายการกีฬานี้ถูกปิดใช้งาน
 

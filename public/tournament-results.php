@@ -21,7 +21,7 @@ use App\Services\TournamentResultService;
  *
  * รองรับ GET สำหรับอ่านข้อมูลผลการแข่งขัน
  * รองรับ POST สำหรับบันทึก Draft และ Submit
- * ตรวจ Session, CSRF และ Role Preview
+ * ตรวจ Session และ CSRF
  * รองรับ Flash Message และ Post/Redirect/Get
  */
 
@@ -162,17 +162,6 @@ try {
             throw new DomainException(
                 'กรุณาเข้าสู่ระบบ',
                 401
-            );
-        }
-
-
-        // ป้องกันการเขียนผ่าน Role Preview
-
-        if (isset($_SESSION['role_preview'])) {
-
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
             );
         }
 
@@ -540,8 +529,6 @@ try {
 
     if (
         $method === 'GET'
-
-        && !isset($_SESSION['role_preview'])
 
         && is_array($notice)
 

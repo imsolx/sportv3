@@ -18,8 +18,7 @@ final class AuthService
     '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi';
 
     public function __construct(
-        private AuthRepository $repository,
-        private ?RolePreview $rolePreview = null
+        private AuthRepository $repository
     ) {}
 
     public function login(
@@ -73,32 +72,10 @@ final class AuthService
         ];
 
         // เปลี่ยน CSRF token หลังเข้าสู่ระบบ
-        unset($_SESSION['csrf_token'], $_SESSION['role_preview']);
+        unset($_SESSION['csrf_token']);
     }
 
     public function currentUser(): ?array
-    {
-        $account = $this->signedInUser();
-        $preview = $_SESSION['role_preview'] ?? null;
-
-        if ($account === null || $preview === null) {
-            return $account;
-        }
-
-        $option = $this->rolePreview?->options($account)[$preview] ?? null;
-        $tournamentId = $_GET['tournament_id'] ?? null;
-
-        if (
-            $option === null
-            || ($tournamentId !== null && (string) $option['tournament_id'] !== $tournamentId)
-        ) {
-            return null;
-        }
-
-        return $option;
-    }
-
-    public function signedInUser(): ?array
     {
         $auth = $_SESSION['auth'] ?? null;
 
@@ -117,7 +94,7 @@ final class AuthService
         );
 
         if ($user === null) {
-            unset($_SESSION['auth'], $_SESSION['role_preview']);
+            unset($_SESSION['auth']);
         }
 
         return $user;

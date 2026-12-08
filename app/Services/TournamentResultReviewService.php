@@ -16,7 +16,6 @@ use DomainException;
  * - ตรวจสอบ Session, Role และ Permission
  * - อ่านรายการผลการแข่งขันที่ส่งตรวจสอบ
  * - ตรวจสอบคำสั่งและข้อมูลจาก Request
- * - ป้องกันการเขียนผ่าน Role Preview
  * - ส่ง Result Version ให้ Repository
  */
 final class TournamentResultReviewService
@@ -48,8 +47,7 @@ final class TournamentResultReviewService
     // ==========================================
 
     private function context(
-        string $tid,
-        bool $write = false
+        string $tid
     ): array {
 
         $user = $this->auth->currentUser();
@@ -61,33 +59,6 @@ final class TournamentResultReviewService
                 401
             );
         }
-
-        $isPreview = isset($_SESSION['role_preview']);
-
-
-        // 2.1 Role Preview Protection
-
-        if ($write && $isPreview) {
-
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
-            );
-        }
-
-        if (
-            $isPreview
-
-            && (string) ($user['tournament_id'] ?? '')
-            !== $tid
-        ) {
-
-            throw new DomainException(
-                'ไม่มีสิทธิ์เข้าถึงโครงการนี้ในโหมดทดสอบบทบาท',
-                403
-            );
-        }
-
 
         // 2.2 Tournament Account Scope
 
@@ -159,8 +130,6 @@ final class TournamentResultReviewService
 
             'tournament' => $tournament,
 
-            'is_role_preview' => $isPreview,
-
         ];
     }
 
@@ -195,8 +164,6 @@ final class TournamentResultReviewService
         $uid = $authContext['user_id'];
 
         $tournament = $authContext['tournament'];
-
-        $isPreview = $authContext['is_role_preview'];
 
 
         // 3.2 Read Results
@@ -270,12 +237,7 @@ final class TournamentResultReviewService
                     $detail['approval_error'];
             }
 
-            $canReview =
-
-                !$isPreview
-
-                && ($detail['can_review'] ?? false)
-                === true;
+            $canReview = ($detail['can_review'] ?? false) === true;
 
 
             $canApprove =
@@ -309,13 +271,6 @@ final class TournamentResultReviewService
         }
 
 
-        if ($isPreview) {
-
-            $messages[] =
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
-        }
-
-
         // ใช้ Permission ที่ Service คำนวณแล้ว
         // เป็นข้อมูลควบคุม View
 
@@ -345,8 +300,6 @@ final class TournamentResultReviewService
                 'title' => 'ตรวจสอบผลการแข่งขัน',
 
                 'active_menu' => 'results-review',
-
-                'is_role_preview' => $isPreview,
 
                 'can_review' => $canReview,
 
@@ -395,10 +348,7 @@ final class TournamentResultReviewService
 
         // 4.2 Authentication & Write Permission
 
-        $authContext = $this->context(
-            $tid,
-            true
-        );
+        $authContext = $this->context($tid);
 
         $uid = $authContext['user_id'];
 

@@ -317,8 +317,6 @@ $hasSidebar = trim($dashboardSidebar) !== '';
 
                 <div class="mx-auto w-full max-w-content">
 
-                    <?php require dirname(__DIR__) . '/components/role-preview.php'; ?>
-
                     <?= $content ?>
 
                 </div>

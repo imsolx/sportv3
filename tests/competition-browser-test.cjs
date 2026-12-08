@@ -449,23 +449,9 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         await Promise.all([page.waitForNavigation(), operations.getByRole('button', { name: 'บันทึกการมอบหมาย', exact: true }).click()]);
         await page.goto(readinessUrl);
 
-        const rolePreview = await browser.newPage();
-        await rolePreview.goto(`${site}/login.php`);
-        await rolePreview.locator('[name="email"]').fill('admin@fixture.invalid');
-        await rolePreview.locator('[name="password"]').fill(process.env.SPORTV3_FIXTURE_PASSWORD);
-        await Promise.all([rolePreview.waitForURL('**/tournaments.php'), rolePreview.locator('form button[type=submit]').click()]);
-        await rolePreview.goto(readinessUrl);
-        const previewToken = await rolePreview.locator('[data-competition-lifecycle] [name="csrf_token"]').inputValue();
-        const previewLogin = await rolePreview.request.post(`${site}/role-preview.php`, { maxRedirects: 0, form: {
-            csrf_token: previewToken, role_preview: '2:OPERATION_ADMIN',
-        } });
-        assert.equal(previewLogin.status(), 303);
-        await rolePreview.goto(readinessUrl);
-        assert.equal(await rolePreview.locator('[data-competition-lifecycle]').count(), 0);
-        const previewWrite = await rolePreview.request.post(readinessUrl, { form: { ...statusPost, csrf_token: previewToken } });
-        assert.equal(previewWrite.status(), 403);
-        assert.match(await previewWrite.text(), /โหมดทดสอบบทบาทเปิดให้อ่านข้อมูลเท่านั้น/);
-        await rolePreview.close();
+        assert.equal(await page.getByRole('region', { name: 'ทดสอบมุมมองตามบทบาท' }).count(), 0);
+        const retiredEndpoint = await page.request.post(site + '/role-preview.php', { maxRedirects: 0 });
+        assert.equal(retiredEndpoint.status(), 404);
 
         const confirmation = page.locator('#shared-confirm-dialog');
         await lifecycle.getByRole('button', { name: 'เผยแพร่ทัวร์นาเมนท์' }).click();
@@ -493,7 +479,7 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         await Promise.all([page.waitForNavigation(), confirmation.getByRole('button', { name: 'เริ่มการแข่งขัน' }).click()]);
         assert.equal(page.url(), readinessUrl);
         await page.getByRole('heading', { name: 'เริ่มการแข่งขันแล้ว', exact: true }).waitFor();
-        console.log('PASS lifecycle links, readiness recheck, role preview guard, publish, stale revision and start competition');
+        console.log('PASS lifecycle links, readiness recheck, retired role switch, publish, stale revision and start competition');
 
         await official.goto(lifecycleBase);
         await official.getByRole('link', { name: 'บันทึกผลการแข่งขัน' }).click();

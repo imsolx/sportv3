@@ -33,8 +33,6 @@ $readiness = $data['readiness'] ?? [];
 
 $blockedReasons = $data['blocked_reasons'] ?? [];
 
-$isPreview = ($data['is_role_preview'] ?? false) === true;
-
 
 // ==========================================
 // 2. Status Action Labels
@@ -118,8 +116,6 @@ $revisionValid = is_string($revision)
 $showForm = $hasTournament
 
     && !$conflict
-
-    && !$isPreview
 
     && $revisionValid
 
@@ -448,27 +444,6 @@ $reason = is_string($form['reason'] ?? null)
         </section>
 
     <?php endforeach; ?>
-
-
-    <!-- Local Role Preview Protection -->
-
-    <?php if ($isPreview): ?>
-
-        <div class="mt-4 flex items-start gap-3
-                rounded-control bg-background
-                p-3 text-menu text-muted">
-
-            <i class="fa-solid fa-lock mt-1"
-                aria-hidden="true"></i>
-
-            <p>
-                โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น
-                กรุณาเข้าสู่ระบบด้วยบัญชีจริงเพื่อเปลี่ยนสถานะ
-            </p>
-
-        </div>
-
-    <?php endif; ?>
 
 
     <!-- 9. Available Actions -->

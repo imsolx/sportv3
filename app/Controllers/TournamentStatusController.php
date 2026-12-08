@@ -36,7 +36,6 @@ final class TournamentStatusController
             // Competition Lifecycle Readiness
             'readiness' => [],
             'blocked_reasons' => [],
-            'is_role_preview' => false,
 
             'error' => '',
 
@@ -69,9 +68,6 @@ final class TournamentStatusController
             // 3. Request Protection
             // ==========================================
 
-            $data['is_role_preview'] =
-                $this->statuses->isReadOnlyPreview();
-
             // ตรวจ POST ก่อนเรียก Readiness Repository
 
             if ($method === 'POST') {
@@ -85,14 +81,6 @@ final class TournamentStatusController
 
                     throw new DomainException(
                         'คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่',
-                        403
-                    );
-                }
-
-                if ($data['is_role_preview']) {
-
-                    throw new DomainException(
-                        'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
                         403
                     );
                 }
@@ -138,15 +126,8 @@ final class TournamentStatusController
 
                         $data['blocked_targets'][] = $target;
 
-                        if ($data['is_role_preview']) {
-
-                            $data['blocked_reasons'][$target] =
-                                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
-                        } else {
-
-                            $data['blocked_reasons'][$target] =
-                                'ข้อมูลการแข่งขันยังไม่พร้อมดำเนินการ';
-                        }
+                        $data['blocked_reasons'][$target] =
+                            'ข้อมูลการแข่งขันยังไม่พร้อมดำเนินการ';
                     }
 
                     continue;
@@ -163,16 +144,7 @@ final class TournamentStatusController
                     )
                 ) {
 
-                    if ($data['is_role_preview']) {
-
-                        $data['blocked_targets'][] = $target;
-
-                        $data['blocked_reasons'][$target] =
-                            'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
-                    } else {
-
-                        $data['allowed_targets'][] = $target;
-                    }
+                    $data['allowed_targets'][] = $target;
 
                     continue;
                 }
@@ -196,9 +168,7 @@ final class TournamentStatusController
             // 5. Prepare View Context
             // ==========================================
 
-            $data['can_edit'] =
-                !$data['is_role_preview']
-                && $data['allowed_targets'] !== [];
+            $data['can_edit'] = $data['allowed_targets'] !== [];
 
             $data['form'] = [
                 'status_revision' => $revision,

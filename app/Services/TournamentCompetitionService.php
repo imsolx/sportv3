@@ -110,7 +110,6 @@ final class TournamentCompetitionService
             );
         }
 
-        $data['can_edit'] = $data['can_edit'] && !isset($_SESSION['role_preview']);
         return $data + $context + $this->preparation($data);
     }
 

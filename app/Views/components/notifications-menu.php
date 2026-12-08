@@ -2,13 +2,8 @@
 
 declare(strict_types=1);
 
-// Role Preview never exposes the inbox of the account being previewed.
-if (isset($_SESSION['role_preview'])) {
-    return;
-}
-
 $notificationAuth = require BASE_PATH . '/app/bootstrap-auth.php';
-$notificationUser = $notificationAuth->signedInUser();
+$notificationUser = $notificationAuth->currentUser();
 if (($notificationUser['scope'] ?? null) !== 'TOURNAMENT') {
     return;
 }

@@ -58,20 +58,6 @@ final class TournamentStatusService
             );
         }
 
-        // 2. จำกัดขอบเขตของ Local Role Preview
-
-        if (
-            $this->isReadOnlyPreview()
-            && (string) ($user['tournament_id'] ?? '')
-            !== $tournamentId
-        ) {
-
-            throw new DomainException(
-                'ไม่มีสิทธิ์เข้าถึงโครงการนี้ในโหมดทดสอบบทบาท',
-                403
-            );
-        }
-
         // 3. ตรวจสอบสิทธิ์จัดการทัวร์นาเมนท์
         // ใช้ Management Service เดิม
 
@@ -146,25 +132,9 @@ final class TournamentStatusService
         $readiness['current_status'] =
             (string) $tournament['status'];
 
-        $readiness['is_role_preview'] =
-            $this->isReadOnlyPreview();
-
-        $readiness['can_transition'] =
-            $readiness['ready'] === true
-
-            && !$readiness['is_role_preview'];
+        $readiness['can_transition'] = $readiness['ready'] === true;
 
         return $readiness;
-    }
-
-
-    // ==========================================
-    // Local Role Preview Protection
-    // ==========================================
-
-    public function isReadOnlyPreview(): bool
-    {
-        return isset($_SESSION['role_preview']);
     }
 
 
@@ -182,16 +152,6 @@ final class TournamentStatusService
             throw new DomainException(
                 'กรุณาเข้าสู่ระบบ',
                 401
-            );
-        }
-
-        // ป้องกันการเปลี่ยนสถานะผ่าน Role Preview
-
-        if ($this->isReadOnlyPreview()) {
-
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
             );
         }
 

@@ -121,21 +121,6 @@ final class TournamentResultService
         }
 
 
-        // จำกัดขอบเขตของ Local Role Preview
-
-        if (
-            isset($_SESSION['role_preview'])
-
-            && (string) ($user['tournament_id'] ?? '')
-            !== $tid
-        ) {
-
-            throw new DomainException(
-                'ไม่มีสิทธิ์เข้าถึงโครงการนี้ในโหมดทดสอบบทบาท',
-                403
-            );
-        }
-
         $uid = (string) $user['user_id'];
 
         $tournament = $this->tournaments->findOneForUser(
@@ -268,22 +253,8 @@ final class TournamentResultService
         // Score Write Permission
         // ==========================================
 
-        $isPreview = isset($_SESSION['role_preview']);
-
-        // เปิดการเขียนเฉพาะการแข่งขันจริง
-        // ที่ผ่าน Readiness และไม่ได้อยู่ใน Role Preview
-
-        $canWrite =
-
-            ($data['score_entry_ready'] ?? false) === true
-
-            && !$isPreview;
-
-        if ($isPreview) {
-
-            $messages[] =
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น';
-        }
+        // เปิดการเขียนเฉพาะการแข่งขันจริงที่ผ่าน Readiness
+        $canWrite = ($data['score_entry_ready'] ?? false) === true;
 
 
         // ==========================================
@@ -351,8 +322,6 @@ final class TournamentResultService
 
                 // Score Processing Permission
 
-                'is_role_preview' => $isPreview,
-
                 'can_edit' => $canWrite,
 
                 'can_save' => $canWrite,
@@ -398,16 +367,6 @@ final class TournamentResultService
         $context = $this->context($tid);
 
         $user = $context['user'];
-
-        // ห้ามเขียนข้อมูลใน Local Role Preview
-
-        if (isset($_SESSION['role_preview'])) {
-
-            throw new DomainException(
-                'โหมดทดสอบบทบาทอนุญาตให้อ่านข้อมูลเท่านั้น',
-                403
-            );
-        }
 
         // ใช้ User ID จาก Session เท่านั้น
 

@@ -56,13 +56,11 @@ final class TournamentAssignmentService
             );
         }
 
-        $preview = $this->isPreview();
         $allowed = $this->allowedDuties($role);
 
         // UI flags เท่านั้น: Repository ตรวจสิทธิ์ซ้ำเมื่อเขียน
         $data['can_edit'] = $data['can_edit']
-            && $context['tournament']['status'] === 'DRAFT'
-            && !$preview;
+            && $context['tournament']['status'] === 'DRAFT';
 
         $data['can_manage_managers'] = $data['can_edit']
             && $data['can_manage_managers'];
@@ -91,7 +89,6 @@ final class TournamentAssignmentService
             'active_menu' => 'staff-assignments',
             'duty_labels' => self::DUTIES,
             'allowed_duties' => $allowed,
-            'is_role_preview' => $preview,
         ];
     }
 
@@ -101,14 +98,6 @@ final class TournamentAssignmentService
         mixed $sid,
         array $input
     ): string {
-        // Preview มีไว้สำหรับอ่านข้อมูลเท่านั้น
-        if ($this->isPreview()) {
-            throw new DomainException(
-                'โหมดทดสอบบทบาทไม่อนุญาตให้แก้ไขข้อมูล',
-                403
-            );
-        }
-
         $tid = $this->validateId($tid);
         $sid = $this->validateId($sid);
         $context = $this->context($tid);
@@ -231,13 +220,7 @@ final class TournamentAssignmentService
         };
     }
 
-    // 5. Local Role Preview
-    private function isPreview(): bool
-    {
-        return isset($_SESSION['role_preview']);
-    }
-
-    // 6. ตรวจสอบ BIGINT UNSIGNED จาก Request
+    // 5. ตรวจสอบ BIGINT UNSIGNED จาก Request
     private function validateId(mixed $value): string
     {
         if (!is_string($value) || !$this->validId($value)) {
