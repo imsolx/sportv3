@@ -294,6 +294,8 @@ final class TournamentCompetitionRepository
                             m.venue_id, m.starts_at, m.ends_at, v.name AS venue_name,
                             v.is_active AS venue_active,
                             EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = m.match_id) AS has_results,
+                            bracket_result.status AS bracket_result_status,
+                            bracket_line.score_value AS bracket_score, bracket_line.outcome AS bracket_outcome,
                             p.slot_no, p.lane_label, e.entry_id, e.entry_code,
                             t.name AS team_name, t.color_hex, t.logo_asset_id,
                             (SELECT COUNT(*) FROM team_sport_entries x
@@ -315,6 +317,21 @@ final class TournamentCompetitionRepository
                      LEFT JOIN teams t
                        ON t.tournament_id = e.tournament_id
                        AND t.team_id = e.team_id
+                     LEFT JOIN match_results bracket_result
+                       ON bracket_result.tournament_id = m.tournament_id
+                       AND bracket_result.tournament_sport_id = m.tournament_sport_id
+                       AND bracket_result.match_id = m.match_id
+                       AND bracket_result.result_id = (
+                           SELECT latest.result_id FROM match_results latest
+                           WHERE latest.match_id = m.match_id
+                           ORDER BY latest.revision_no DESC LIMIT 1
+                       )
+                     LEFT JOIN result_lines bracket_line
+                       ON bracket_line.tournament_id = m.tournament_id
+                       AND bracket_line.tournament_sport_id = m.tournament_sport_id
+                       AND bracket_line.match_id = m.match_id
+                       AND bracket_line.result_id = bracket_result.result_id
+                       AND bracket_line.participant_id = p.participant_id
                      WHERE m.tournament_id = ?
                        AND m.tournament_sport_id = ?
                      ORDER BY m.stage_id, m.group_id,

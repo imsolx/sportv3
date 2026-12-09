@@ -161,6 +161,18 @@ final class MatchAdvancementRepository
                 )->fetchColumn() !== false) {
                     throw new DomainException('Target participant list is frozen by result history', 409);
                 }
+                if ($target['starts_at'] !== null && $target['ends_at'] !== null
+                    && $this->query(
+                        "SELECT 1 FROM matches m
+                         JOIN match_participants p ON p.tournament_id = m.tournament_id AND p.match_id = m.match_id
+                         JOIN team_sport_entries e ON e.entry_id = p.entry_id
+                         WHERE m.tournament_id = ? AND m.match_id <> ? AND e.team_id = ?
+                           AND m.status IN ('SCHEDULED', 'LIVE', 'FINISHED')
+                           AND m.starts_at < ? AND m.ends_at > ? LIMIT 1 FOR UPDATE",
+                        [$tid, $targetScope[2], $sourceTeams[$eid], $target['ends_at'], $target['starts_at']]
+                    )->fetchColumn() !== false) {
+                    throw new DomainException('ทีมที่ผ่านเข้ารอบมีตารางแข่งทับกับแมตช์ปลายทาง', 409);
+                }
                 foreach ($existing as $p) {
                     $this->assertEligible($p);
                 }
@@ -239,6 +251,7 @@ final class MatchAdvancementRepository
         $row = $this->query(
             "SELECT m.tournament_id, m.tournament_sport_id, m.match_id, m.stage_id,
                     m.group_id, m.round_no, m.purpose, m.status AS match_status,
+                    m.starts_at, m.ends_at,
                     cs.format AS stage_format, sr.scoring_mode,
                     sr.lower_is_better, sr.allow_draw
              FROM matches m

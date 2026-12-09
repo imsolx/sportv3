@@ -58,6 +58,12 @@ $blocked = $lifecycle->inspectReadiness('3','1','1','PUBLISHED');
 check(!$blocked['ready'] && in_array('INVALID_MATCH_DEPENDENCY', array_column($blocked['blockers'], 'code'), true),
     'KO-14 invalid bracket slot blocks publication');
 $slot->execute([1,$final,$semi1]);
+$pdo->prepare("INSERT INTO match_dependencies (tournament_id,tournament_sport_id,source_match_id,
+    target_match_id,target_slot,source_outcome) VALUES (3,4,?,?,1,'WINNER')")->execute([$final,$semi1]);
+$cycle = $lifecycle->inspectReadiness('3','1','1','PUBLISHED');
+check(!$cycle['ready'] && in_array('INVALID_MATCH_DEPENDENCY', array_column($cycle['blockers'], 'code'), true),
+    'KO-22 a cycle in the existing graph blocks publication');
+$pdo->prepare('DELETE FROM match_dependencies WHERE target_match_id=? AND source_match_id=?')->execute([$semi1,$final]);
 check($lifecycle->inspectReadiness('3','1','1','PUBLISHED')['ready']
     && $lifecycle->updateStatus('3','1','1','PUBLISHED'), 'KO-15 Knockout publishes while valid future slots are empty');
 check($lifecycle->inspectReadiness('3','1','2','ONGOING')['ready']
@@ -77,6 +83,7 @@ $submit = static function (string $match, string $first, string $second) use ($r
 };
 $approve = static fn (array $result) => $reviews->review('3','1',$result['result_id'],$result['updated_at'],'APPROVE');
 $staged = $submit($semi1, '3', '1');
+$emptyFinalVersion = $readVersion($final);
 check($entries($final) === [] && $entries($third) === [], 'KO-02 submission does not advance participants');
 rejects(403, fn () => $reviews->review('3','3',$staged['result_id'],$staged['updated_at'],'APPROVE'), 'KO-03 scorer cannot approve');
 $pdo->exec("CREATE TRIGGER fixture_advancement_failure BEFORE INSERT ON audit_logs FOR EACH ROW
@@ -106,6 +113,9 @@ $pdo->exec('DELETE FROM match_participants WHERE match_id=' . (int) $final . ' A
 $firstApproval = $approve($staged);
 check($entries($final) === ['51'] && $entries($third) === ['52']
     && !$recording->read('3','3','4',$final)['score_entry_ready'], 'KO-08 one semifinal advances both outcomes and final waits');
+rejects(409, fn () => $recording->saveScore('3','3','4',$final,'submit',[
+    'match_version'=>$readVersion($final), 'result_id'=>'0', 'result_version'=>'',
+], []), 'KO-20 score writes are blocked until both slots resolve');
 rejects(409, fn () => $approve($staged), 'KO-09 repeated stale approval is rejected');
 
 $processor = new MatchAdvancementRepository($pdo, new MatchAdvancementPlanner());
@@ -120,6 +130,10 @@ $second = $submit($semi2,'2','0');
 $approve($second);
 check($entries($final) === ['51','53'] && $entries($third) === ['52','54']
     && $recording->read('3','3','4',$final)['score_entry_ready'], 'KO-12 both semifinals fill final and third-place slots');
+$finalParticipants = array_column($recording->read('3','3','4',$final)['participants'], 'participant_id');
+rejects(409, fn () => $recording->saveScore('3','3','4',$final,'submit',[
+    'match_version'=>$emptyFinalVersion, 'result_id'=>'0', 'result_version'=>'',
+], array_combine($finalParticipants,['4','2'])), 'KO-21 advancement invalidates previously loaded result forms');
 $champion = $approve($submit($final,'4','2'));
 check($champion['status'] === 'APPROVED' && $champion['match_status'] === 'FINISHED', 'KO-13 approve final with no outbound dependency');
 $thirdSubmission = $submit($third,'1','2');

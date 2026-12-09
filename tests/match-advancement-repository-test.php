@@ -34,6 +34,7 @@ final class FakeAdvancementPDO extends PDO
     public bool $badOutcome = false;
     public bool $pendingResult = false;
     public bool $lower = false;
+    public bool $scheduleConflict = false;
     public array $targets = [];
     public array $history = [];
     public array $audits = [];
@@ -60,7 +61,7 @@ final class FakeAdvancementPDO extends PDO
         if (str_starts_with($q, 'SELECT is_active, competition_status')) return [[['is_active'=>1,'competition_status'=>'ONGOING']],0];
         if (str_starts_with($q, 'SELECT m.tournament_id, m.tournament_sport_id, m.match_id')) {
             $mid=(string)$params[2];
-            return [[array_replace($scope,['match_id'=>$mid,'stage_id'=>'3','group_id'=>null,'round_no'=>$mid==='10'?1:2,'purpose'=>'COMPETITION','match_status'=>$mid==='10'?'FINISHED':'SCHEDULED','stage_format'=>'KNOCKOUT','scoring_mode'=>'SCORE','lower_is_better'=>$this->lower?1:0,'allow_draw'=>0])],0];
+            return [[array_replace($scope,['match_id'=>$mid,'stage_id'=>'3','group_id'=>null,'round_no'=>$mid==='10'?1:2,'purpose'=>'COMPETITION','match_status'=>$mid==='10'?'FINISHED':'SCHEDULED','stage_format'=>'KNOCKOUT','scoring_mode'=>'SCORE','lower_is_better'=>$this->lower?1:0,'allow_draw'=>0,'starts_at'=>'2030-05-01 10:00:00','ends_at'=>'2030-05-01 11:00:00'])],0];
         }
         if (str_starts_with($q, 'SELECT result_id, status AS result_status')) return [[['result_id'=>'90','result_status'=>$this->pendingResult?'SUBMITTED':'APPROVED','approved_at'=>$this->pendingResult?null:'2026-12-09 10:00:00']],0];
         if (str_starts_with($q, 'SELECT review_id FROM result_reviews')) return [[['review_id'=>'1']],0];
@@ -79,6 +80,7 @@ final class FakeAdvancementPDO extends PDO
             return [[$d,array_replace($d,['target_match_id'=>'21','source_outcome'=>'LOSER'])],0];
         }
         if (str_starts_with($q, 'SELECT result_id FROM match_results')) return [isset($this->history[(string)$params[2]])?[['result_id'=>'999']]:[],0];
+        if (str_starts_with($q, 'SELECT 1 FROM matches m JOIN match_participants')) return [$this->scheduleConflict ? [['conflict'=>1]] : [],0];
         if (str_starts_with($q, 'SELECT entry_id FROM stage_entries')) return [[['entry_id'=>$params[3]]],0];
         if (str_starts_with($q, 'INSERT INTO match_participants')) {
             $mid=(string)$params[3];$eid=(string)$params[4];
@@ -115,5 +117,6 @@ $test('AR-08 submitted result rejected',function()use($reject){$d=new FakeAdvanc
 $test('AR-09 inconsistent score outcome rejected',function()use($reject){$d=new FakeAdvancementPDO();$d->badOutcome=true;$d->beginTransaction();return $reject($d,409);});
 $test('AR-10 audit failure rolls back participant and version',function()use($apply){$d=new FakeAdvancementPDO();$d->failAudit=true;$d->beginTransaction();try{$apply($d);return false;}catch(RuntimeException $e){return !$d->tx&&$d->targets===[]&&$d->versions===[]&&$d->audits===[];}});
 $test('AR-11 lower score wins',function()use($apply){$d=new FakeAdvancementPDO();$d->lower=true;$d->beginTransaction();return $apply($d)['inserted_count']===2;});
+$test('AR-12 advancing team schedule conflict',function()use($reject){$d=new FakeAdvancementPDO();$d->scheduleConflict=true;$d->beginTransaction();return $reject($d,409)&&$d->targets===[];});
 echo "Advancement Repository (mock PDO): $pass/$total\n";
 exit($pass===$total?0:1);

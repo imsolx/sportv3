@@ -22,4 +22,11 @@ $test('backward dependency',fn()=> $reject($s,$ps,$ls,[array_replace($d,['target
 $test('duplicate winner destination',fn()=> $reject($s,$ps,$ls,[$d,array_replace($d,['target_match_id'=>'22'])]));
 $test('duplicate team',fn()=> $reject($s,[$ps[0],array_replace($ps[1],['team_id'=>'1'])],$ls,$ds));
 $test('placement unsupported',fn()=> $reject($s,$ps,$ls,[array_replace($d,['source_outcome'=>'PLACEMENT','source_placement'=>1])]));
-echo "Advancement Planner: $n/12\n";
+$test('cross tournament',fn()=> $reject($s,$ps,$ls,[array_replace($d,['tournament_id'=>'9'])]));
+$test('invalid target slot',fn()=> $reject($s,$ps,$ls,[array_replace($d,['target_slot'=>3])]));
+$test('missing participant',fn()=> $reject($s,[$ps[0]],$ls,$ds));
+$test('grouped destination',fn()=> $reject($s,$ps,$ls,[array_replace($d,['target_group_id'=>'4'])]));
+$test('draft cannot advance',fn()=> $reject(array_replace($s,['result_status'=>'DRAFT']),$ps,$ls,$ds));
+$test('rejected cannot advance',fn()=> $reject(array_replace($s,['result_status'=>'REJECTED']),$ps,$ls,$ds));
+$test('void cannot advance',fn()=> $reject(array_replace($s,['result_status'=>'VOID']),$ps,$ls,$ds));
+echo "Advancement Planner: $n/19\n";

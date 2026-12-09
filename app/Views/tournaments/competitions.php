@@ -92,6 +92,10 @@ foreach ($data['matches'] as $row) {
         $stageMatches[$stageId][$matchId]['teams'][(int) $row['slot_no']] = $row['lane_label'] === null
             ? $name : 'ช่อง ' . $row['lane_label'] . ' · ' . $name;
         $stageMatches[$stageId][$matchId]['colors'][(int) $row['slot_no']] = $row['color_hex'];
+        $stageMatches[$stageId][$matchId]['scores'][(int) $row['slot_no']] = [
+            'value' => $row['bracket_score'] ?? null,
+            'outcome' => $row['bracket_outcome'] ?? null,
+        ];
         if ($row['lane_label'] !== null) {
             $stageMatches[$stageId][$matchId]['has_lanes'] = true;
         }
