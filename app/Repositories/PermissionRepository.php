@@ -28,9 +28,13 @@ final class PermissionRepository
         string $userId,
         string $permissionCode
     ): bool {
+        return in_array($permissionCode, $this->getSystemPermissionCodes($userId), true);
+    }
 
+    public function getSystemPermissionCodes(string $userId): array
+    {
         $statement = $this->pdo->prepare(
-            "SELECT 1
+            "SELECT DISTINCT rp.permission_code
              FROM users AS u
 
              JOIN system_user_roles AS ur
@@ -43,18 +47,14 @@ final class PermissionRepository
 
              WHERE u.user_id = :user_id
                AND u.status = 'ACTIVE'
-               AND u.scope = 'SYSTEM'
-               AND rp.permission_code = :permission_code
-
-             LIMIT 1"
+               AND u.scope = 'SYSTEM'"
         );
 
         $statement->execute([
             'user_id' => $userId,
-            'permission_code' => $permissionCode,
         ]);
 
-        return $statement->fetchColumn() !== false;
+        return $statement->fetchAll(PDO::FETCH_COLUMN);
     }
 
 

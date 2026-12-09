@@ -81,9 +81,11 @@ $hasSidebar = trim($dashboardSidebar) !== '';
         crossorigin>
 
     <!-- Font Awesome -->
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
+    <?php if (!empty($dashboardSystemIcons)): ?>
+        <link rel="stylesheet" href="assets/css/system-icons.css?v=<?= filemtime(BASE_PATH . '/public/assets/css/system-icons.css') ?>">
+    <?php else: ?>
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
+    <?php endif; ?>
 
     <!-- Tailwind CSS -->
     <link
@@ -99,6 +101,11 @@ $hasSidebar = trim($dashboardSidebar) !== '';
         </script>
 
     <?php endif; ?>
+
+    <?php foreach ($dashboardPageScripts ?? [] as $script): ?>
+        <?php $scriptVersion = filemtime(BASE_PATH . '/public/' . $script); ?>
+        <script src="<?= e($script . '?v=' . $scriptVersion) ?>" defer></script>
+    <?php endforeach; ?>
 
     <?php require dirname(__DIR__) . '/components/scroll-indicator-script.php'; ?>
 </head>
@@ -206,6 +213,9 @@ $hasSidebar = trim($dashboardSidebar) !== '';
                 <aside
                     id="dashboard-sidebar"
                     data-collapsed="false"
+                    <?php if (isset($dashboardSidebarStorageKey)): ?>
+                        data-sidebar-storage-key="<?= e($dashboardSidebarStorageKey) ?>"
+                    <?php endif; ?>
 
                     class="w-full shrink-0
                            border-b border-border
@@ -253,7 +263,7 @@ $hasSidebar = trim($dashboardSidebar) !== '';
                                        font-semibold
                                        text-foreground">
 
-                                เมนูโครงการ
+                                <?= e($dashboardSidebarTitle ?? 'เมนูโครงการ') ?>
 
                             </h2>
 
@@ -279,10 +289,11 @@ $hasSidebar = trim($dashboardSidebar) !== '';
                                        focus-visible:outline-2
                                        focus-visible:outline-primary">
 
-                                <i
-                                    class="fa-solid fa-xmark"
-                                    aria-hidden="true">
-                                </i>
+                                <?php if (!empty($dashboardSystemIcons)): ?>
+                                    <i class="system-icon fa-xmark" aria-hidden="true"></i>
+                                <?php else: ?>
+                                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                                <?php endif; ?>
 
                             </button>
 

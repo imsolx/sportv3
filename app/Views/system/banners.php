@@ -3,13 +3,13 @@
 declare(strict_types=1);
 
 use App\Services\CmsBannerService;
+use App\Services\MediaUploadService;
 
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
 }
 
-$bannersPage = true;
 $token = e(csrf_token());
 $statuses = [
     'INACTIVE' => ['ปิดเผยแพร่', 'bg-nav-hover text-muted'],
@@ -112,11 +112,13 @@ $dialog = [
     'render' => static function () use ($token, $fieldClass, $primaryClass, $buttonClass, $retry, $json, $error): void {
         ?>
         <form method="post" enctype="multipart/form-data" class="grid gap-4" data-banner-form
+            data-image-width="<?= MediaUploadService::BANNER_WIDTH ?>" data-image-height="<?= MediaUploadService::BANNER_HEIGHT ?>"
             <?php if ($retry !== null): ?> data-banner-retry="<?= $json($retry) ?>"<?php endif; ?>>
             <input type="hidden" name="csrf_token" value="<?= $token ?>">
             <input type="hidden" name="action">
             <input type="hidden" name="banner_id">
             <input type="hidden" name="revision">
+            <input type="hidden" name="image_acknowledged" value="0">
             <?php if ($retry !== null): ?>
                 <p data-banner-form-error class="rounded-control bg-red-50 px-3 py-2 text-sm text-red-800"><?= e($error) ?> หากเลือกภาพไว้ กรุณาเลือกอีกครั้ง</p>
             <?php endif; ?>
@@ -142,13 +144,30 @@ $dialog = [
             <label class="block text-sm font-medium">ภาพแบนเนอร์
                 <input class="<?= $fieldClass ?>" type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-describedby="banner-image-help">
             </label>
-            <p id="banner-image-help" class="text-xs text-muted">JPG, PNG หรือ WebP สูงสุด 5 MB สัดส่วน 16:9 แนะนำ 1920 × 1080 พิกเซล</p>
-            <img alt="ภาพตัวอย่างแบนเนอร์" class="aspect-video w-full max-w-xs rounded-control bg-nav-hover object-contain" data-banner-preview data-banner-image hidden>
+            <p id="banner-image-help" class="text-xs text-muted">JPG, PNG หรือ WebP สูงสุด 5 MB แนะนำ <?= MediaUploadService::BANNER_WIDTH ?> × <?= MediaUploadService::BANNER_HEIGHT ?> พิกเซล ตัวอย่างแสดงภาพที่ครอปเต็มกรอบ 16:9 เหมือนหน้าแรก</p>
+            <img alt="ภาพตัวอย่างแบนเนอร์ในกรอบ 16:9" class="aspect-video w-full max-w-xs rounded-control bg-nav-hover object-cover" data-banner-preview data-banner-image hidden>
             <div class="flex justify-end gap-2">
                 <button type="button" class="<?= $buttonClass ?> border border-border" data-dialog-close>ยกเลิก</button>
                 <button type="submit" class="<?= $primaryClass ?>">บันทึกแบนเนอร์</button>
             </div>
         </form>
+        <?php
+    },
+];
+require BASE_PATH . '/app/Views/components/dialog.php';
+
+$dialog = [
+    'id' => 'banner-image-confirm',
+    'title' => 'ใช้ภาพขนาดนี้ไหม?',
+    'description' => 'กรอบ 16:9 อาจตัดขอบภาพหรือทำให้ความคมชัดลดลง',
+    'size' => 'sm',
+    'show_close' => false,
+    'render' => static function () use ($buttonClass, $primaryClass): void {
+        ?>
+        <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" class="<?= $buttonClass ?> border border-border" data-dialog-close autofocus>กลับไปแก้ไข</button>
+            <button type="button" class="<?= $primaryClass ?>" data-banner-confirm-image>ยอมรับและบันทึก</button>
+        </div>
         <?php
     },
 ];

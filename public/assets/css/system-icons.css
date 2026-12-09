@@ -1,0 +1,33 @@
+/* Font Awesome Free 7.3.1 by Fonticons, Inc. See ../fonts/fontawesome/LICENSE.txt. */
+@font-face {
+    font-family: "System Workspace Icons";
+    src: url("../fonts/fontawesome/fa-solid-900.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 900;
+    font-display: block;
+}
+
+.system-icon {
+    display: inline-block;
+    font-family: "System Workspace Icons";
+    font-style: normal;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.system-icon::before {
+    content: var(--icon);
+}
+
+.system-icon.fa-user { --icon: "\f007"; }
+.system-icon.fa-xmark { --icon: "\f00d"; }
+.system-icon.fa-gear { --icon: "\f013"; }
+.system-icon.fa-trophy { --icon: "\f091"; }
+.system-icon.fa-globe { --icon: "\f0ac"; }
+.system-icon.fa-users { --icon: "\f0c0"; }
+.system-icon.fa-bars { --icon: "\f0c9"; }
+.system-icon.fa-table-columns { --icon: "\f0db"; }
+.system-icon.fa-clock-rotate-left { --icon: "\f1da"; }
+.system-icon.fa-images { --icon: "\f302"; }
+.system-icon.fa-layer-group { --icon: "\f5fd"; }
+.system-icon.fa-person-running { --icon: "\f70c"; }

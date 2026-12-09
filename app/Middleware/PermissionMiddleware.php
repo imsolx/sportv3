@@ -24,17 +24,24 @@ final class PermissionMiddleware
     public function requireSystemPermission(
         string $permissionCode
     ): array {
-        $user = $this->authenticatedUser();
+        $user = $this->requireSystemWorkspace();
 
-        $allowed = $this->permissions->hasSystemPermission(
-            (string) $user['user_id'],
-            $permissionCode
-        );
-
-        if (!$allowed) {
+        if (!in_array($permissionCode, $user['system_permissions'], true)) {
             $this->forbidden();
         }
 
+        return $user;
+    }
+
+    public function requireSystemWorkspace(): array
+    {
+        $user = $this->authenticatedUser();
+        $codes = $this->permissions->getSystemPermissionCodes((string) $user['user_id']);
+        if ($codes === []) {
+            $this->forbidden();
+        }
+
+        $user['system_permissions'] = $codes;
         return $user;
     }
 

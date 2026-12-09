@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Session;
 use App\Middleware\PermissionMiddleware;
 use App\Services\CmsBannerService;
+use App\Services\SystemNavigation;
 use DomainException;
 use Throwable;
 
@@ -74,7 +75,13 @@ final class CmsBannerController
             Session::start();
         }
 
-        $data = ['title' => 'จัดการแบนเนอร์', 'user' => $user];
+        $data = [
+            'title' => 'จัดการแบนเนอร์',
+            'user' => $user,
+            'active_menu' => 'website',
+            'system_menus' => SystemNavigation::menus($user['system_permissions']),
+            'page_scripts' => ['assets/js/dialog.js', 'assets/js/system-banners.js'],
+        ];
         $banners = $this->banners->listAll();
         ob_start();
         require BASE_PATH . '/app/Views/system/banners.php';

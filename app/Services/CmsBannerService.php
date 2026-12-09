@@ -77,7 +77,7 @@ final class CmsBannerService
                 $this->banners->setActive($id, $active);
             } else {
                 $fields = $this->fields($input, $before);
-                $stored = $this->upload->storeBannerImage($file);
+                $stored = $this->upload->storeBannerImage($file, self::value($input, 'image_acknowledged') === '1');
                 if ($action === 'create' && $stored === null) {
                     throw new DomainException('กรุณาเลือกภาพแบนเนอร์', 422);
                 }

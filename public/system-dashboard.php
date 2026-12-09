@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 use App\Core\Database;
 use App\Middleware\PermissionMiddleware;
-use App\Repositories\PermissionRepository;
-use App\Services\CmsBannerService;
+use App\Repositories\SystemDashboardRepository;
+use App\Services\SystemNavigation;
 
 header('Cache-Control: no-store');
 
@@ -31,15 +31,17 @@ try {
     }
 
     // ตรวจสิทธิ์ก่อนเตรียมและแสดงหน้า Dashboard
-    $user = $permissions->requireSystemPermission(
-        'system.audit.read'
-    );
+    $user = $permissions->requireSystemWorkspace();
+    $repository = new SystemDashboardRepository(Database::connection());
+    $mayReadAudit = in_array(SystemNavigation::AUDIT_PERMISSION, $user['system_permissions'], true);
 
     $data = [
-        'title' => 'ระบบส่วนกลาง',
+        'title' => 'ภาพรวมระบบ',
         'user' => $user,
-        'can_manage_banners' => (new PermissionRepository(Database::connection()))
-            ->hasSystemPermission((string) $user['user_id'], CmsBannerService::PERMISSION),
+        'active_menu' => 'overview',
+        'system_menus' => SystemNavigation::menus($user['system_permissions']),
+        'counts' => $repository->counts(),
+        'activity' => $mayReadAudit ? $repository->recentSystemActivity() : null,
     ];
 
     // เก็บ HTML จาก View ก่อนส่งให้ Layout

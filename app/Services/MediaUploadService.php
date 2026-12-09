@@ -21,6 +21,9 @@ use finfo;
 
 final class MediaUploadService
 {
+    public const BANNER_WIDTH = 1920;
+    public const BANNER_HEIGHT = 1080;
+
     private const RULES = [
 
         'logo' => [
@@ -73,9 +76,9 @@ final class MediaUploadService
         return $this->storeImage($file, $kind, $acknowledged);
     }
 
-    public function storeBannerImage(?array $file): ?array
+    public function storeBannerImage(?array $file, bool $acknowledged): ?array
     {
-        return $this->storeImage($file, 'banner', false);
+        return $this->storeImage($file, 'banner', $acknowledged);
     }
 
     private function storeImage(?array $file, string $kind, bool $acknowledged): ?array
@@ -625,14 +628,13 @@ final class MediaUploadService
         int $height,
         bool $acknowledged
     ): void {
-        if ($kind === 'banner') {
-            if ($width * 9 !== $height * 16) {
-                throw new DomainException('รูปแบนเนอร์ต้องมีสัดส่วน 16:9', 422);
-            }
-            return;
-        }
-
         $standard = match ($kind) {
+
+            'banner' => [
+                'width' => self::BANNER_WIDTH,
+                'height' => self::BANNER_HEIGHT,
+                'label' => 'รูปแบนเนอร์',
+            ],
 
             'logo' => [
                 'width' => 512,

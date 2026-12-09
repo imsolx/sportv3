@@ -31,12 +31,12 @@ Endpoint จัดการและ Preview ใช้ `bootstrap-cms-banners.ph
 2. Service ตรวจหัวข้อ, Alt Text, HTTPS หรือหน้าสาธารณะที่อนุญาต, ลำดับ และช่วงเวลา เวลาในฟอร์มใช้ Asia/Bangkok และแปลงเป็น UTC ก่อนบันทึก
 3. Create เพิ่มภาพและแบนเนอร์สถานะ `INACTIVE` ภายใน transaction เดียวกัน การแก้ไขหรือสลับสถานะล็อกแถวแล้วเทียบ revision ฟอร์มเก่าได้รับ HTTP 409
 4. การเปลี่ยนแปลงที่บันทึกสำเร็จเขียน Audit Log พร้อมผู้ดำเนินการและข้อมูลก่อน/หลังภายใน transaction เดียวกัน ใช้ action `system.cms.banner.create`, `system.cms.banner.edit` และ `system.cms.banner.visibility`
-5. หน้าแรกใช้เงื่อนไขเผยแพร่เดียวกับ Public Media Endpoint เรียง `sort_order`, `banner_id` และแสดงสูงสุดแปดรายการ เวลาเริ่มรวมตามขอบเขตและเวลาสิ้นสุดตัดออกทันทีเมื่อถึงเวลา
+5. หน้าแรกใช้เงื่อนไขเผยแพร่เดียวกับ Public Media Endpoint เรียง `sort_order`, `banner_id` และแสดงสูงสุดแปดรายการ เวลาเริ่มรวมตามขอบเขตและเวลาสิ้นสุดตัดออกทันทีเมื่อถึงเวลา สไลด์คงกรอบ 16:9 และครอปจากกึ่งกลางให้เต็มกรอบ ภาพหลักมีขนาดสูงสุดประมาณ 768 × 432 พิกเซลบนเดสก์ท็อป และลดลงตามพื้นที่บนหน้าจอที่แคบหรือเตี้ย ภาพตัวอย่างใน CMS ใช้การจัดภาพแบบเดียวกัน
 
 ### Security controls
 
 - RBAC ตรวจสถานะบัญชีและสิทธิ์ระดับ SYSTEM ผ่านโค้ดเดิมในทุกคำขอจัดการและ Preview การถอนสิทธิ์และระงับบัญชีมีผลกับคำขอถัดไป
-- Upload ใช้ HTTP upload validation, Fileinfo, GD decode/encode และขนาดไฟล์จริง รองรับ JPG, PNG และ WebP ขนาดไม่เกิน 5 MB สัดส่วน 16:9 จำกัด 4,096 พิกเซลต่อด้านและ 12 ล้านพิกเซลต่อภาพ
+- Upload ใช้ HTTP upload validation, Fileinfo, GD decode/encode และขนาดไฟล์จริง รองรับ JPG, PNG และ WebP ขนาดไม่เกิน 5 MB จำกัด 4,096 พิกเซลต่อด้านและ 12 ล้านพิกเซลต่อภาพ ขนาดแนะนำคือ 1920 × 1080 พิกเซล ภาพขนาดอื่นใช้ได้เมื่อผู้ดูแลยืนยันก่อนบันทึก
 - จัดเก็บใน Private Storage ด้วยชื่อสุ่ม `cms/banner-<32 hex>.<ext>` และ exclusive file creation ตรวจ real path ก่อนเปิดภาพ และตรวจ storage directory ก่อนเขียนหรือล้างไฟล์
 - Public endpoint ใช้ Banner ID ที่สัมพันธ์กับแถวที่เผยแพร่แล้ว Admin Preview เป็นเส้นทางแยกและใช้ Permission Guard ทั้งสองเส้นทางส่งภาพแบบ no-store และ nosniff
 - URL ใช้ตัวตรวจเดียวกันตอนบันทึกและตอน render รองรับลิงก์ HTTPS ภายนอกและ route ภายในจาก public navigation ที่เปิดใช้งานแล้ว ปฏิเสธ URL scheme ที่ไม่รองรับ, credentials ใน URL, ลิงก์แบบ protocol-relative, URL absolute ของ host ปัจจุบัน และเส้นทางไปยัง endpoint หลังบ้าน
@@ -68,7 +68,7 @@ Endpoint จัดการและ Preview ใช้ `bootstrap-cms-banners.ph
 | --- | --- |
 | Database และ Migration | **PASS** สร้าง fixture เฉพาะ schema และข้อมูลสังเคราะห์ ใช้ Migration ซ้ำสองครั้งและตรวจ default = 0 |
 | HTTP authorization | **PASS** System Admin, Guest, Tournament Admin, สิทธิ์ถูกถอน, บัญชีถูกระงับ, method guard, CSRF และ GET ไม่แก้ข้อมูล |
-| HTTP media | **PASS** JPG/PNG/WebP, เกิน 5 MB, MIME ปลอม, ภาพเสีย, สัดส่วนไม่ผ่าน, path traversal, Admin Preview, Public Media publication gate และการปฏิเสธ Asset ID แบบทั่วไป |
+| HTTP media | **PASS** JPG/PNG/WebP, เกิน 5 MB, MIME ปลอม, ภาพเสีย, การยืนยันภาพขนาดต่างจากที่แนะนำ, path traversal, Admin Preview, Public Media publication gate และการปฏิเสธ Asset ID แบบทั่วไป |
 | Storage links | **PASS** ทดสอบ Windows directory junction ไปยังไฟล์ภาพ และยืนยันว่า reader ปฏิเสธ **SKIP** การสร้าง file symlink ผ่าน PHP ติดสิทธิ์ของเครื่อง |
 | Lifecycle | **PASS** เพิ่ม แก้ เปลี่ยนภาพ ลำดับ เปิดและปิด ตั้งเวลาและหมดเวลา เก็บ UTC, Audit Log, rollback หลังบังคับให้ insert audit ล้มเหลว และการแก้ไขพร้อมกันที่ได้รับ HTTP 409 หลัง writer แรก commit |
 | Public integration | **PASS** HTTP ทดสอบ 0/1/2/3 และเพดาน 8 รายการ รวมทั้ง Alt Text และตรวจ Target URL ซ้ำตอน render |
@@ -98,7 +98,7 @@ $fixture = $env:SPORTV3_CMS_FIXTURE
 ## วิธีใช้บน Local Apache
 
 1. เข้าระบบด้วย System Admin แล้วเปิด [จัดการแบนเนอร์](http://localhost/sport_v3/public/system-banners.php) จาก System Dashboard ได้เช่นกัน
-2. เลือก **เพิ่มแบนเนอร์** กรอกหัวข้อและคำอธิบายภาพ เลือกภาพ 16:9 แนะนำ 1920×1080 px ตรวจภาพตัวอย่างแล้วบันทึก กำหนด URL, ลำดับ และช่วงเวลาได้ตามต้องการ
+2. เลือก **เพิ่มแบนเนอร์** กรอกหัวข้อและคำอธิบายภาพ เลือกภาพและตรวจตัวอย่างก่อนบันทึก ขนาดแนะนำคือ 1920 × 1080 พิกเซล หากใช้ภาพขนาดอื่น ให้ยืนยันในกล่องข้อความ กำหนด URL, ลำดับ และช่วงเวลาได้ตามต้องการ
 3. เปิดเมนู **⋯** เลือก **เปิดเผยแพร่** และยืนยัน สถานะจะเป็น **เผยแพร่แล้ว**, **ตั้งเวลา** หรือ **หมดเวลา** ตามช่วงที่บันทึก
 4. เปิด [หน้าแรกสาธารณะ](http://localhost/sport_v3/public/index.php) ในหน้าต่างที่ยังไม่ได้เข้าสู่ระบบและตรวจภาพ ลำดับ และลิงก์
 

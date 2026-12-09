@@ -28,12 +28,13 @@
         }
 
         const desktopMedia = window.matchMedia(DESKTOP_MEDIA);
+        const storageKey = sidebar.dataset.sidebarStorageKey || SIDEBAR_STORAGE_KEY;
 
         let collapsed = false;
 
         // อ่านสถานะ Sidebar ที่เคยบันทึกไว้
         try {
-            collapsed = localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+            collapsed = localStorage.getItem(storageKey) === "true";
         } catch {
             collapsed = false;
         }
@@ -60,7 +61,7 @@
             collapsed = !collapsed;
 
             try {
-                localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+                localStorage.setItem(storageKey, String(collapsed));
             } catch {
                 // ยังสามารถย่อและขยายได้
                 // แม้ Local Storage ไม่พร้อมใช้งาน
@@ -107,6 +108,7 @@
         const desktopMedia = window.matchMedia(DESKTOP_MEDIA);
 
         let isOpen = false;
+        const drawerLabel = toggle.dataset.mobileSidebarLabel || "เมนูโครงการ";
 
         let previousFocus = null;
 
@@ -211,9 +213,9 @@
 
             toggle.setAttribute("aria-expanded", "true");
 
-            toggle.setAttribute("aria-label", "ปิดเมนูโครงการ");
+            toggle.setAttribute("aria-label", `ปิด${drawerLabel}`);
 
-            toggle.title = "ปิดเมนูโครงการ";
+            toggle.title = `ปิด${drawerLabel}`;
 
             // ย้าย Focus เข้าสู่ Drawer
             closeButton.focus();
@@ -242,9 +244,9 @@
 
             toggle.setAttribute("aria-expanded", "false");
 
-            toggle.setAttribute("aria-label", "เปิดเมนูโครงการ");
+            toggle.setAttribute("aria-label", `เปิด${drawerLabel}`);
 
-            toggle.title = "เปิดเมนูโครงการ";
+            toggle.title = `เปิด${drawerLabel}`;
 
             if (wasOpen) {
                 unlockBackground();

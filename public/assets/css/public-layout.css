@@ -361,7 +361,9 @@ html.sport-public-document::view-transition-new(root) {
 
 .public-layout .featured-carousel {
     position: relative;
+    max-width: 64rem;
     min-width: 0;
+    margin-inline: auto;
 }
 
 /* Stage: ถ้า JS ไม่ทำงาน จะแสดง Banner เรียงตามปกติ */
@@ -374,7 +376,10 @@ html.sport-public-document::view-transition-new(root) {
 }
 
 .public-layout .featured-slide {
+    width: 100%;
+    max-width: min(48rem, 88svh);
     min-width: 0;
+    margin-inline: auto;
 }
 
 .public-layout .featured-slide-content {
@@ -398,7 +403,8 @@ html.sport-public-document::view-transition-new(root) {
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
+    object-position: center;
 }
 
 .public-layout .featured-media img[hidden] {
@@ -459,8 +465,6 @@ html.sport-public-document::view-transition-new(root) {
 
 .public-layout .featured-carousel.is-enhanced .featured-slide {
     grid-area: 1 / 1;
-    width: 100%;
-    margin-inline: auto;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -619,7 +623,8 @@ html.sport-public-document::view-transition-new(root) {
     .public-layout .featured-carousel.is-enhanced .featured-slide {
         transition:
             transform 650ms cubic-bezier(0.22, 1, 0.36, 1),
-            opacity 650ms ease;
+            opacity 650ms ease,
+            visibility 650ms;
     }
 
     .public-layout .featured-arrow {

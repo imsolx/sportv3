@@ -13,6 +13,20 @@ const { chromium } = require(process.env.SPORTV3_PLAYWRIGHT_MODULE || "playwrigh
 const home = site + "/index.php";
 const position = (page, value) => page.locator(`[data-featured-slide][data-position="${value}"]`);
 
+async function assertBannerCrop(image, square = false) {
+    const frame = await image.evaluate(async img => {
+        await img.decode();
+        const style = getComputedStyle(img);
+        return { width: parseFloat(style.width), height: parseFloat(style.height), fit: style.objectFit,
+            position: style.objectPosition, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight };
+    });
+    assert.ok(Math.abs(frame.width / frame.height - 16 / 9) < 0.02, "Banner frame is 16:9");
+    assert.equal(frame.fit, "cover");
+    assert.equal(frame.position, "50% 50%");
+    if (square) assert.equal(frame.naturalWidth, frame.naturalHeight);
+    return frame;
+}
+
 async function useRenderedHome(page, count) {
     await page.unroute(home);
     await page.route(home, route => route.fulfill({
@@ -40,8 +54,20 @@ async function useRenderedHome(page, count) {
         await page.clock.install();
         await useRenderedHome(page, 0);
         assert.equal(await page.locator(".featured-empty").count(), 1);
+        const firstImageURL = "**/public-media.php?kind=banner&id=1";
+        await page.route(firstImageURL, route => route.fulfill({
+            path: path.join(fixture, "uploads/square.png"),
+            contentType: "image/png",
+        }));
         await useRenderedHome(page, 1);
         assert.equal(await page.locator("[data-featured-image]").isVisible(), true);
+        const singleImage = page.locator("[data-featured-image]");
+        const desktopFrame = await assertBannerCrop(singleImage, true);
+        assert.equal(desktopFrame.width, 768, "Single banner has a desktop size cap");
+        await page.setViewportSize({ width: 1280, height: 720 });
+        const shortDesktopFrame = await assertBannerCrop(singleImage, true);
+        assert.ok(shortDesktopFrame.height <= 360, "Banner stays within half of a shorter viewport");
+        await page.setViewportSize({ width: 1440, height: 900 });
         assert.equal(await page.locator("[data-featured-next]").count(), 0);
         await useRenderedHome(page, 2);
         assert.equal(await position(page, "active").count(), 1);
@@ -57,6 +83,7 @@ async function useRenderedHome(page, count) {
         assert.equal(await current(), "0");
         await page.emulateMedia({ reducedMotion: "no-preference" });
         await page.locator("[data-featured-playback]").waitFor();
+        assert.match(await position(page, "active").evaluate(el => getComputedStyle(el).transitionProperty), /transform.*opacity.*visibility/);
         await page.clock.fastForward(4500);
         assert.equal(await current(), "0");
         await page.clock.fastForward(600);
@@ -89,9 +116,12 @@ async function useRenderedHome(page, count) {
         await playback.waitFor({ state: "hidden" });
         await page.clock.fastForward(5200);
         assert.equal(await current(), "1", "reduced motion disables autoplay");
+        assert.equal((await assertBannerCrop(position(page, "active").locator("img"))).width, 768);
         await page.screenshot({ path: path.join(fixture, "public-desktop.png") });
         await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        const mobileFrame = await assertBannerCrop(position(page, "active").locator("img"));
+        assert.ok(mobileFrame.width >= 350 && mobileFrame.width <= 390, "Mobile banner fills the content width");
         await page.screenshot({ path: path.join(fixture, "public-mobile.png") });
 
         const noJs = await browser.newPage({ javaScriptEnabled: false });
@@ -99,7 +129,8 @@ async function useRenderedHome(page, count) {
         assert.equal(await noJs.locator("[data-featured-slide]:visible").count(), 3);
         assert.equal(await noJs.locator("[data-featured-controls]").isVisible(), false);
         await noJs.close();
-        await page.route("**/public-media.php?kind=banner&id=1", route => route.fulfill({ status: 200, body: "invalid image" }));
+        await page.unroute(firstImageURL);
+        await page.route(firstImageURL, route => route.fulfill({ status: 200, body: "invalid image" }));
         await useRenderedHome(page, 3);
         await page.locator("[data-featured-image]").first().waitFor({ state: "hidden" });
         assert.equal(await page.locator(".featured-image-fallback").first().isVisible(), true);
@@ -127,20 +158,38 @@ async function useRenderedHome(page, count) {
         await add.click();
         await editor.locator('[name="title"]').fill("Browser fixture");
         await editor.locator('[name="alt_text"]').fill("Browser fixture alt");
-        await editor.locator('[name="image"]').setInputFiles(path.join(fixture, "uploads/fixture.png"));
+        await editor.locator('[name="image"]').setInputFiles(path.join(fixture, "uploads/square.png"));
         await editor.locator('[data-banner-preview]').waitFor();
+        await assertBannerCrop(editor.locator("[data-banner-preview]"), true);
         await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await editor.evaluate(el => el.scrollWidth <= el.clientWidth), true);
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.screenshot({ path: path.join(fixture, "admin-dialog.png") });
-        await Promise.all([page.waitForNavigation(), editor.getByRole("button", { name: "บันทึกแบนเนอร์" }).click()]);
+        const save = editor.getByRole("button", { name: "บันทึกแบนเนอร์" });
+        const imageConfirm = page.getByRole("dialog", { name: "ใช้ภาพขนาดนี้ไหม?" });
+        await save.click();
+        await imageConfirm.waitFor();
+        const bounds = await imageConfirm.boundingBox();
+        assert.ok(Math.abs(bounds.x + bounds.width / 2 - 720) <= 2);
+        assert.ok(Math.abs(bounds.y + bounds.height / 2 - 450) <= 2);
+        await page.keyboard.press("Escape");
+        await imageConfirm.waitFor({ state: "hidden" });
+        assert.equal(await editor.locator('[name="title"]').inputValue(), "Browser fixture");
+        assert.equal(await editor.locator('[name="image"]').evaluate(input => input.files[0].name), "square.png");
+        assert.equal(await editor.locator('[name="image_acknowledged"]').inputValue(), "0");
+        await save.click();
+        await imageConfirm.waitFor();
+        await page.screenshot({ path: path.join(fixture, "admin-image-confirm.png") });
+        await Promise.all([page.waitForNavigation(), imageConfirm.getByRole("button", { name: "ยอมรับและบันทึก" }).click()]);
         const row = page.getByRole("listitem").filter({ hasText: "Browser fixture" });
         assert.match(await row.innerText(), /ปิดเผยแพร่/);
         await row.locator("summary").click();
         await row.getByRole("button", { name: "แก้ไขแบนเนอร์" }).click();
         assert.equal(await editor.locator('[name="title"]').inputValue(), "Browser fixture");
-        await page.keyboard.press("Escape");
-        await editor.waitFor({ state: "hidden" });
+        await editor.locator('[name="image"]').setInputFiles(path.join(fixture, "uploads/fixture.png"));
+        await Promise.all([page.waitForNavigation(), save.click()]);
+        assert.equal(await imageConfirm.isVisible(), false);
+        await row.locator("summary").click();
         await row.getByRole("button", { name: "เปิดเผยแพร่" }).click();
         const confirm = page.locator("#shared-confirm-dialog");
         await confirm.waitFor();

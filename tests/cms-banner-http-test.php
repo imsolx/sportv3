@@ -97,8 +97,8 @@ check(http($admin, $site, $manage, ['csrf_token' => 'invalid'] + $create)[0] ===
 check(http($admin, $site, $manage . '?action=create')[0] === 200
     && (int) $pdo->query('SELECT COUNT(*) FROM cms_banners')->fetchColumn() === 0, 'GET cannot create');
 
-$image = imagecreatetruecolor(320, 180);
-imagefilledrectangle($image, 0, 0, 319, 179, imagecolorallocate($image, 28, 92, 150));
+$image = imagecreatetruecolor(1920, 1080);
+imagefill($image, 0, 0, imagecolorallocate($image, 28, 92, 150));
 $inputs = [];
 foreach (['jpg' => 'jpeg', 'png' => 'png', 'webp' => 'webp'] as $extension => $format) {
     $file = $directory . '/uploads/fixture.' . $extension;
@@ -113,10 +113,12 @@ file_put_contents($file, substr(file_get_contents($inputs['png']->getFilename())
 check(http($admin, $site, $manage, $create + ['image' => new CURLFile($file, 'image/png')])[0] === 422, 'corrupt image rejected');
 $file = $directory . '/uploads/large.jpg';
 file_put_contents($file, file_get_contents($inputs['jpg']->getFilename()) . str_repeat('x', 5 * 1024 * 1024));
-check(http($admin, $site, $manage, $create + ['image' => new CURLFile($file, 'image/jpeg')])[0] === 422, '5 MB upload limit');
+check(http($admin, $site, $manage, $create + ['image' => new CURLFile($file, 'image/jpeg'), 'image_acknowledged' => '1'])[0] === 422, '5 MB upload limit');
 $file = $directory . '/uploads/square.png';
 imagepng(imagecreatetruecolor(100, 100), $file);
-check(http($admin, $site, $manage, $create + ['image' => new CURLFile($file, 'image/png')])[0] === 422, 'banner aspect ratio');
+$square = new CURLFile($file, 'image/png');
+[$status, $body] = http($admin, $site, $manage, $create + ['image' => $square]);
+check($status === 422 && str_contains($body, 'กรุณายืนยันการใช้รูปแบนเนอร์'), 'nonstandard banner requires confirmation');
 foreach (['javascript:void(0)', 'data:text/plain,fixture', 'system-dashboard.php',
     'https://example.org/sport_v3/public/system-dashboard.php', 'https://example.org/system-dashboard.php', '//example.org'] as $unsafe) {
     check(http($admin, $site, $manage, ['target_url' => $unsafe] + $create + ['image' => $inputs['jpg']])[0] === 422, 'restricted target URL');
@@ -236,6 +238,9 @@ check(curl_getinfo($admin, CURLINFO_RESPONSE_CODE) === 409 && $row(1)['title'] =
     'parallel edit cannot overwrite committed revision');
 curl_multi_remove_handle($pending, $admin);
 curl_multi_close($pending);
+
+check(http($admin, $site, $manage, ['csrf_token' => $newToken, 'title' => 'Confirmed square fixture'] + $create
+    + ['image' => $square, 'image_acknowledged' => '1'])[0] === 303, 'confirmed square banner is accepted');
 
 require dirname(__DIR__) . '/app/Services/PublicMediaService.php';
 $asset = $pdo->query('SELECT * FROM media_assets WHERE asset_id = ' . $row(1)['asset_id'])->fetch(PDO::FETCH_ASSOC);
