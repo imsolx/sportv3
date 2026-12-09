@@ -1,47 +1,34 @@
 <?php
 
-// หน้าที่: หน้าเริ่มต้นของระบบกีฬา
-// การทำงาน: ทดสอบการเชื่อมต่อฐานข้อมูลแล้วแสดงสถานะบนหน้าเว็บ
-
 declare(strict_types=1);
 
-$connected = false;
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+$data = [
+    'title' => 'หน้าแรก',
+    'description' => 'ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา คณะครุศาสตร์อุตสาหกรรม มทร.ธัญบุรี',
+    'active_menu' => 'home',
+];
 
 try {
-    $pdo = require dirname(__DIR__) . '/config/database.php';
-
-    $pdo->query('SELECT 1');
-    $connected = true;
-} catch (Throwable $error) {
-    error_log('[Sport V3] ' . $error->getMessage());
-    http_response_code(500);
+    $website = require BASE_PATH . '/app/bootstrap-public.php';
+    $data += $website->getHomePage();
+} catch (Throwable $exception) {
+    error_log('[Sport V3 Public Home] ' . $exception->getMessage());
+    http_response_code(503);
+    $data['unavailable'] = true;
 }
-?>
-<!DOCTYPE html>
-<html lang="th">
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="preload" href="assets/fonts/prompt/prompt-thai-400.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css">
-    <link rel="stylesheet" href="assets/css/styles.css">
-    <title>ระบบกีฬา V3</title>
-    <?php require dirname(__DIR__) . '/app/Views/components/scroll-indicator-script.php'; ?>
-</head>
+ob_start();
+require BASE_PATH . '/app/Views/components/public-header.php';
+$headerContent = ob_get_clean();
 
-<body class="min-h-screen bg-slate-50 p-6 text-slate-900">
-    <main class="mx-auto max-w-4xl rounded-xl bg-white p-8 shadow-sm">
-    <h1 class="text-3xl font-bold text-blue-700">ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา V3</h1>
+ob_start();
+require BASE_PATH . '/app/Views/public/home.php';
+$content = ob_get_clean();
 
-    <?php if ($connected): ?>
-        <p>✅ เว็บไซต์ทำงานและเชื่อมต่อฐานข้อมูลสำเร็จ</p>
-    <?php else: ?>
-        <p>❌ เชื่อมต่อฐานข้อมูลไม่สำเร็จ กรุณาตรวจการตั้งค่า</p>
-    <?php endif; ?>
+ob_start();
+require BASE_PATH . '/app/Views/components/public-footer.php';
+$footerContent = ob_get_clean();
 
-
-    </main>
-</body>
-
-</html>
+require BASE_PATH . '/app/Views/layouts/public.php';
