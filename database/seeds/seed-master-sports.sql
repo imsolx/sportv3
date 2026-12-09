@@ -1,5 +1,6 @@
 -- ข้อมูลเริ่มต้นสำหรับคลังชนิดกีฬาส่วนกลาง
 USE sportv3;
+SET NAMES utf8mb4;
 
 INSERT INTO sports (code, name_th, name_en)
 VALUES
