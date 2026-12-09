@@ -118,12 +118,8 @@ final class PublicWebsiteRepository
 
         return $this->rows(
             "SELECT
-                b.banner_id,
-                b.title,
-                b.asset_id,
-                b.target_url,
-                b.sort_order,
-                a.alt_text
+                b.*,
+                a.alt_text AS asset_alt_text
 
              FROM cms_banners AS b
 

@@ -6,7 +6,7 @@ declare(strict_types=1);
  * หน้าที่: แสดงหน้าแรกของ Public Website
  * การทำงาน:
  * - แสดงข้อมูลจริงจาก PublicWebsiteService
- * - แสดงรูปผ่าน Public Media Endpoint
+ * - แสดงรูปผ่าน Public Media Endpoin
  * - รองรับ Scroll Reveal และ Responsive Layout
  * - รองรับกรณีไม่มีข้อมูล
  */
@@ -21,7 +21,7 @@ trim(strip_tags((string) $value));
 
 $about = $data['about'] ?? null;
 $heritage = $data['heritage'] ?? null;
-$banner = $data['banners'][0] ?? null;
+
 
 ?>
 
@@ -44,62 +44,12 @@ $banner = $data['banners'][0] ?? null;
 
 
     <!-- =====================================
-         01. FEATURED CONTENT
-    ====================================== -->
+     01. FEATURED SLIDESHOW
+====================================== -->
 
-    <section class="public-section">
-
-        <div class="public-container" data-reveal>
-
-            <?php if ($banner !== null): ?>
-
-                <div class="overflow-hidden rounded-panel">
-
-                    <img
-                        src="public-media.php?kind=banner&amp;id=<?= e((string) $banner['banner_id']) ?>"
-                        alt="<?= e((string) ($banner['alt_text'] ?? $banner['title'])) ?>"
-                        class="aspect-video w-full object-cover"
-                        decoding="async"
-                        fetchpriority="high">
-
-                </div>
-
-                <h1 class="mt-4 text-center text-xl font-semibold">
-
-                    <?= e((string) $banner['title']) ?>
-
-                </h1>
-
-            <?php else: ?>
-
-                <div class="rounded-panel bg-background
-                            px-6 py-16 text-center sm:py-24">
-
-                    <p class="text-sm font-medium text-primary">
-                        TECHED SPORT
-                    </p>
-
-                    <h1 class="mt-4 text-2xl font-semibold
-                               sm:text-4xl">
-
-                        ระบบประชาสัมพันธ์และรายงานผลการแข่งขันกีฬา
-
-                    </h1>
-
-                    <p class="mt-4 text-body">
-
-                        คณะครุศาสตร์อุตสาหกรรม
-                        มหาวิทยาลัยเทคโนโลยีราชมงคลธัญบุรี
-
-                    </p>
-
-                </div>
-
-            <?php endif; ?>
-
-        </div>
-
-    </section>
+    <?php
+    require __DIR__ . '/../components/public-featured.php';
+    ?>
 
 
     <!-- =====================================

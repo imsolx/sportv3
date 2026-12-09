@@ -13,7 +13,7 @@ final class PublicWebsiteService
     public function getHomePage(): array
     {
         return [
-            'banners' => $this->website->listBanners(1),
+            'banners' => $this->website->listBanners(8),
             'about' => $this->website->findPublishedPage('about'),
             'heritage' => $this->website->findPublishedPage('heritage'),
             'sports' => $this->website->listActiveSports(),

@@ -5,7 +5,10 @@
 
 declare(strict_types=1);
 
+use App\Core\Database;
 use App\Middleware\PermissionMiddleware;
+use App\Repositories\PermissionRepository;
+use App\Services\CmsBannerService;
 
 header('Cache-Control: no-store');
 
@@ -35,6 +38,8 @@ try {
     $data = [
         'title' => 'ระบบส่วนกลาง',
         'user' => $user,
+        'can_manage_banners' => (new PermissionRepository(Database::connection()))
+            ->hasSystemPermission((string) $user['user_id'], CmsBannerService::PERMISSION),
     ];
 
     // เก็บ HTML จาก View ก่อนส่งให้ Layout
@@ -46,7 +51,7 @@ try {
     $content = (string) ob_get_clean();
 
     require BASE_PATH
-        . '/app/Views/layouts/guest.php';
+        . '/app/Views/layouts/system.php';
 } catch (Throwable $exception) {
     // ล้าง HTML ที่อาจแสดงค้างเมื่อเกิดข้อผิดพลาด
     while (ob_get_level() > $bufferLevel) {

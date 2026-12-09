@@ -33,6 +33,7 @@ $publicDescription = is_string($publicDescription) ? $publicDescription : '';
 ?>
 <!DOCTYPE html>
 <html lang="th" class="sport-public-document">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -45,14 +46,26 @@ $publicDescription = is_string($publicDescription) ? $publicDescription : '';
     <link rel="stylesheet" href="<?= e($publicAssetUrl('assets/css/styles.css')) ?>">
     <link rel="stylesheet" href="<?= e($publicAssetUrl('assets/css/public-layout.css')) ?>">
     <script src="<?= e($publicAssetUrl('assets/js/public-motion.js')) ?>" defer></script>
+
+    <?php if (($data['active_menu'] ?? '') === 'home'): ?>
+
+        <script
+            src="<?= e($publicAssetUrl('assets/js/public-home.js')) ?>"
+            defer>
+        </script>
+
+    <?php endif; ?>
 </head>
+
 <body class="public-layout">
     <a class="public-skip-link" href="#main-content">ข้ามไปยังเนื้อหาหลัก</a>
-    <?php // HTML slots ต้องมาจาก View ที่ escape ข้อมูลแต่ละ field แล้วเท่านั้น ?>
+    <?php // HTML slots ต้องมาจาก View ที่ escape ข้อมูลแต่ละ field แล้วเท่านั้น
+    ?>
     <?= $headerContent ?? '' ?>
     <main id="main-content" class="public-main" tabindex="-1">
         <?= $content ?? '' ?>
     </main>
     <?= $footerContent ?? '' ?>
 </body>
+
 </html>

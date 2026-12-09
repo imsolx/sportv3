@@ -94,6 +94,7 @@ final class PublicMediaService
         if (
             $path === false
             || $normalize($path) !== $normalize($expected)
+            || ($kind === 'banner' && (is_link($this->storageRoot) || is_link($expected)))
             || !is_file($path)
             || !is_readable($path)
         ) {

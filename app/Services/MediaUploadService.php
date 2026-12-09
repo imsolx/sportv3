@@ -33,6 +33,11 @@ final class MediaUploadService
             'max_pixels' => 12000000,
         ],
 
+        'banner' => [
+            'max_bytes' => 5 * 1024 * 1024,
+            'max_pixels' => 12000000,
+        ],
+
     ];
 
     private const ALLOWED_MIME = [
@@ -61,15 +66,20 @@ final class MediaUploadService
         string $kind,
         bool $acknowledged
     ): ?array {
-
-        if (!isset(self::RULES[$kind])) {
-
-            throw new DomainException(
-                'ประเภทการอัปโหลดไม่ถูกต้อง',
-                422
-            );
+        if (!in_array($kind, ['logo', 'cover'], true)) {
+            throw new DomainException('ประเภทการอัปโหลดไม่ถูกต้อง', 422);
         }
 
+        return $this->storeImage($file, $kind, $acknowledged);
+    }
+
+    public function storeBannerImage(?array $file): ?array
+    {
+        return $this->storeImage($file, 'banner', false);
+    }
+
+    private function storeImage(?array $file, string $kind, bool $acknowledged): ?array
+    {
         if ($file === null) {
             return null;
         }
@@ -250,12 +260,14 @@ final class MediaUploadService
         // 6. สร้างตำแหน่งจัดเก็บ
         // ======================================
 
-        $directory = rtrim(
-            $this->storageRoot,
-            '/\\'
-        ) . DIRECTORY_SEPARATOR . 'tournaments';
+        $folder = $kind === 'banner' ? 'cms' : 'tournaments';
+        $directory = $kind === 'banner'
+            ? $this->bannerDirectory(true)
+            : rtrim($this->storageRoot, '/\\') . DIRECTORY_SEPARATOR . $folder;
 
-        $this->ensureDirectory($directory);
+        if ($kind !== 'banner') {
+            $this->ensureDirectory($directory);
+        }
 
         $fileName = $kind
             . '-'
@@ -263,7 +275,7 @@ final class MediaUploadService
             . '.'
             . $extension;
 
-        $storageKey = 'tournaments/' . $fileName;
+        $storageKey = $folder . '/' . $fileName;
 
         $destination = $directory
             . DIRECTORY_SEPARATOR
@@ -390,15 +402,14 @@ final class MediaUploadService
             }
 
             // ลบไฟล์ที่สร้างไม่สำเร็จ
-            if (
-                is_file($destination)
-                && !@unlink($destination)
-            ) {
-
-                error_log(
-                    '[Media Upload] Image cleanup failed: '
-                        . $storageKey
-                );
+            try {
+                if ($kind === 'banner') {
+                    $this->discardBannerImage($storageKey);
+                } elseif (is_file($destination) && !@unlink($destination)) {
+                    throw new RuntimeException('Unable to remove stored image.');
+                }
+            } catch (Throwable $cleanup) {
+                error_log('[Media Upload] Image cleanup failed: ' . $storageKey);
             }
 
             throw $exception;
@@ -470,6 +481,48 @@ final class MediaUploadService
             throw new RuntimeException(
                 'Storage directory is not writable.'
             );
+        }
+    }
+
+    private function bannerDirectory(bool $create): string
+    {
+        $configured = rtrim($this->storageRoot, '/\\');
+        clearstatcache(true);
+        $root = realpath($configured);
+        if ($root === false || is_link($configured) || !$this->samePath($root, $configured)) {
+            throw new RuntimeException('Invalid banner storage root.');
+        }
+
+        $directory = $root . DIRECTORY_SEPARATOR . 'cms';
+        if ($create) {
+            $this->ensureDirectory($directory);
+        }
+
+        clearstatcache(true);
+        $resolved = realpath($directory);
+        if ($resolved === false || is_link($directory) || !$this->samePath($resolved, $directory)) {
+            throw new RuntimeException('Invalid banner storage directory.');
+        }
+
+        return $directory;
+    }
+
+    private function samePath(string $first, string $second): bool
+    {
+        $first = str_replace('\\', '/', $first);
+        $second = str_replace('\\', '/', $second);
+        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($first, $second) === 0 : $first === $second;
+    }
+
+    public function discardBannerImage(string $storageKey): void
+    {
+        if (preg_match('~\Acms/(banner-[a-f0-9]{32}\.(?:jpg|png|webp))\z~', $storageKey, $parts) !== 1) {
+            throw new DomainException('Invalid banner storage key.');
+        }
+
+        $path = $this->bannerDirectory(false) . DIRECTORY_SEPARATOR . $parts[1];
+        if (is_link($path) || (is_file($path) && !@unlink($path))) {
+            throw new RuntimeException('Unable to remove banner image.');
         }
     }
 
@@ -572,6 +625,12 @@ final class MediaUploadService
         int $height,
         bool $acknowledged
     ): void {
+        if ($kind === 'banner') {
+            if ($width * 9 !== $height * 16) {
+                throw new DomainException('รูปแบนเนอร์ต้องมีสัดส่วน 16:9', 422);
+            }
+            return;
+        }
 
         $standard = match ($kind) {
 

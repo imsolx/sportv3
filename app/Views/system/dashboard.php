@@ -14,10 +14,6 @@ if (!defined('BASE_PATH')) {
 }
 ?>
 
-<p class="text-sm font-medium text-blue-600">
-    Sport V3
-</p>
-
 <h1 class="mt-2 text-2xl font-semibold">
     ระบบส่วนกลาง
 </h1>
@@ -26,7 +22,14 @@ if (!defined('BASE_PATH')) {
     ยินดีต้อนรับ <?= e($data['user']['display_name']) ?>
 </p>
 
-<div class="mt-6 rounded-xl border border-slate-300 p-5">
+<?php if ($data['can_manage_banners']): ?>
+    <a href="system-banners.php"
+        class="mt-6 inline-flex rounded-control bg-primary px-4 py-3 font-medium text-white hover:opacity-90">
+        จัดการแบนเนอร์
+    </a>
+<?php endif; ?>
+
+<div class="mt-6 max-w-auth rounded-panel border border-border bg-surface p-5">
     <h2 class="font-semibold text-slate-900">
         ข้อมูลบัญชี
     </h2>
@@ -66,22 +69,6 @@ if (!defined('BASE_PATH')) {
 
 <a
     href="auth-status.php"
-    class="mt-6 block rounded-lg bg-blue-600 px-4 py-3 text-center font-medium text-white transition hover:bg-blue-700">
+    class="mt-6 inline-flex rounded-control border border-border px-4 py-3 font-medium hover:bg-nav-hover">
     ดูสถานะการเข้าสู่ระบบ
 </a>
-
-<form
-    method="post"
-    action="logout.php"
-    class="mt-4">
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="<?= e(csrf_token()) ?>">
-
-    <button
-        type="submit"
-        class="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
-        ออกจากระบบ
-    </button>
-</form>
