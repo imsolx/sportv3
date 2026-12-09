@@ -183,7 +183,8 @@ final class TournamentResultReviewRepository
         string $resultId,
         string $expectedVersion,
         string $decision,
-        mixed $comment = null
+        mixed $comment = null,
+        mixed $scores = null
     ): array {
 
         foreach ([$tid, $uid, $resultId] as $id) {
@@ -196,6 +197,8 @@ final class TournamentResultReviewRepository
                 'APPROVE',
                 'REJECT',
                 'REQUEST_CHANGES',
+                'CORRECT_AND_APPROVE',
+                'EMERGENCY_CORRECT_AND_APPROVE',
             ],
             true
         )) {
@@ -233,7 +236,8 @@ final class TournamentResultReviewRepository
                 $resultId,
                 $expectedVersion,
                 $decision,
-                $comment
+                $comment,
+                $scores
             ): array {
 
                 // ตรวจสิทธิ์ใหม่และล็อก Tournament
@@ -292,7 +296,12 @@ final class TournamentResultReviewRepository
 
                 // 2.3 Review Permission & Readiness
 
-                if (!$detail['can_review']) {
+                $emergencyCorrection = $decision === 'EMERGENCY_CORRECT_AND_APPROVE';
+                if ($emergencyCorrection && !$detail['can_correct_approved_score']) {
+                    throw new DomainException('ผลที่อนุมัติแล้วรายการนี้ไม่สามารถแก้ไขได้', 409);
+                }
+
+                if (!$emergencyCorrection && !$detail['can_review']) {
 
                     throw new DomainException(
                         $detail['review_blockers'][0]
@@ -322,96 +331,32 @@ final class TournamentResultReviewRepository
 
                 $scope = [$tid, $sid, $mid];
 
-                $targetStatus = $decision === 'APPROVE'
+                $sourceResultId = $resultId;
+                $sourceReviewId = null;
+                $correctedLines = null;
+                $verdict = $decision;
 
-                    ? 'APPROVED'
+                if ($emergencyCorrection || $decision === 'CORRECT_AND_APPROVE') {
+                    $this->assertScoreReviewContext($scope, $resultId, $context, $detail['participants']);
+                    $correctedLines = (new ScoreCalculator())->calculate($context, $detail['participants'], $scores);
 
-                    : 'REJECTED';
-
-
-                // 2.4 Insert Review History
-                // ต้อง INSERT ก่อน UPDATE match_results
-                // ตาม Trigger เดิมของฐานข้อมูล
-
-                $statement = $this->query(
-
-                    "INSERT INTO result_reviews (
-                        tournament_id,
-                        tournament_sport_id,
-                        match_id,
-                        result_id,
-                        reviewer_staff_id,
-                        decision,
-                        comment
-                     ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?
-                     )",
-
-                    [
-                        ...$scope,
-                        $resultId,
-                        $reviewerId,
-                        $decision,
-                        $comment,
-                    ]
-                );
-
-                if ($statement->rowCount() !== 1) {
-
-                    throw new RuntimeException(
-                        'Unable to insert result review.'
+                    if ($emergencyCorrection) {
+                        $this->voidApprovedResult($scope, $resultId, $expectedVersion);
+                    } else {
+                        $sourceReviewId = $this->recordDecision(
+                            $scope, $resultId, $expectedVersion, $reviewerId, 'REQUEST_CHANGES', $comment
+                        );
+                    }
+                    [$resultId, $expectedVersion] = $this->createCorrectedRevision(
+                        $scope, $result, $reviewerId, $correctedLines
                     );
+                    $verdict = 'APPROVE';
                 }
 
-                $reviewId = (string)
-                $this->pdo->lastInsertId();
-
-                $this->assertId($reviewId);
-
-
-                // 2.5 Update Result Status
-                // ไม่แก้คะแนน หมายเหตุ หรือ Revision เดิม
-
-                $statement = $this->query(
-
-                    "UPDATE match_results
-
-                     SET
-                        status = ?,
-
-                        updated_at = GREATEST(
-                            UTC_TIMESTAMP(6),
-                            TIMESTAMPADD(
-                                MICROSECOND,
-                                1,
-                                updated_at
-                            )
-                        )
-
-                     WHERE tournament_id = ?
-                       AND tournament_sport_id = ?
-                       AND match_id = ?
-                       AND result_id = ?
-
-                       AND status = 'SUBMITTED'
-
-                       AND updated_at = ?",
-
-                    [
-                        $targetStatus,
-                        ...$scope,
-                        $resultId,
-                        $expectedVersion,
-                    ]
+                $targetStatus = $verdict === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+                $reviewId = $this->recordDecision(
+                    $scope, $resultId, $expectedVersion, $reviewerId, $verdict, $comment
                 );
-
-                if ($statement->rowCount() !== 1) {
-
-                    throw new DomainException(
-                        'ไม่สามารถเปลี่ยนสถานะผลการแข่งขันได้',
-                        409
-                    );
-                }
 
 
                 // 2.6 Finalize Match
@@ -424,7 +369,7 @@ final class TournamentResultReviewRepository
                     $matchStatusBefore;
 
                 if (
-                    $decision === 'APPROVE'
+                    $verdict === 'APPROVE'
 
                     && $matchStatusBefore !== 'FINISHED'
                 ) {
@@ -522,7 +467,7 @@ final class TournamentResultReviewRepository
                 $before = [
 
                     'result' => [
-                        'result_id' => $resultId,
+                        'result_id' => $sourceResultId,
                         'revision_no' => $result['revision_no'],
                         'status' => $result['status'],
                         'updated_at' => $result['updated_at'],
@@ -550,6 +495,13 @@ final class TournamentResultReviewRepository
                     'match_status' => $matchStatusAfter,
                 ];
 
+                if ($correctedLines !== null) {
+                    $before['result_lines'] = $detail['result_lines'];
+                    $after['result_lines'] = $correctedLines;
+                    $after['source_review_id'] = $sourceReviewId;
+                    $after['source_result_status'] = $emergencyCorrection ? 'VOID' : 'REJECTED';
+                }
+
                 $this->writeAudit(
 
                     $tid,
@@ -562,6 +514,12 @@ final class TournamentResultReviewRepository
 
                         'APPROVE' =>
                         'tournament.result.approved',
+
+                        'CORRECT_AND_APPROVE' =>
+                        'tournament.result.scores_corrected_and_approved',
+
+                        'EMERGENCY_CORRECT_AND_APPROVE' =>
+                        'tournament.result.approved_scores_corrected',
 
                         'REJECT' =>
                         'tournament.result.rejected',
@@ -597,6 +555,92 @@ final class TournamentResultReviewRepository
         );
     }
 
+
+    private function recordDecision(
+        array $scope,
+        string $resultId,
+        string $expectedVersion,
+        string $reviewerId,
+        string $decision,
+        ?string $comment
+    ): string {
+        // The database requires the review row before changing the result status.
+        $this->query(
+            'INSERT INTO result_reviews (tournament_id, tournament_sport_id, match_id, result_id,
+                                         reviewer_staff_id, decision, comment)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [...$scope, $resultId, $reviewerId, $decision, $comment]
+        );
+        $reviewId = (string) $this->pdo->lastInsertId();
+        $this->assertId($reviewId);
+
+        $statement = $this->query(
+            "UPDATE match_results
+             SET status = ?, updated_at = GREATEST(UTC_TIMESTAMP(6), TIMESTAMPADD(MICROSECOND, 1, updated_at))
+             WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ? AND result_id = ?
+               AND status = 'SUBMITTED' AND updated_at = ?",
+            [$decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', ...$scope, $resultId, $expectedVersion]
+        );
+        if ($statement->rowCount() !== 1) {
+            throw new DomainException('ไม่สามารถเปลี่ยนสถานะผลการแข่งขันได้', 409);
+        }
+        return $reviewId;
+    }
+
+    private function voidApprovedResult(array $scope, string $resultId, string $expectedVersion): void
+    {
+        $statement = $this->query(
+            "UPDATE match_results
+             SET status = 'VOID', updated_at = GREATEST(UTC_TIMESTAMP(6), TIMESTAMPADD(MICROSECOND, 1, updated_at))
+             WHERE tournament_id = ? AND tournament_sport_id = ? AND match_id = ? AND result_id = ?
+               AND status = 'APPROVED' AND updated_at = ?",
+            [...$scope, $resultId, $expectedVersion]
+        );
+        if ($statement->rowCount() !== 1) {
+            throw new DomainException('ผลการแข่งขันมีการเปลี่ยนแปลง กรุณาโหลดข้อมูลล่าสุด', 409);
+        }
+    }
+
+    private function createCorrectedRevision(
+        array $scope,
+        array $source,
+        string $reviewerId,
+        array $lines
+    ): array {
+        $this->query(
+            "INSERT INTO match_results (tournament_id, tournament_sport_id, match_id, revision_no,
+                                        entered_by_staff_id, corrected_by_staff_id, note, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT')",
+            [...$scope, (int) $source['revision_no'] + 1, $source['entered_by_staff_id'], $reviewerId, $source['note']]
+        );
+        $resultId = (string) $this->pdo->lastInsertId();
+        $this->assertId($resultId);
+
+        foreach ($lines as $line) {
+            $this->query(
+                'INSERT INTO result_lines (tournament_id, tournament_sport_id, match_id, result_id,
+                                           participant_id, outcome, score_value, placement)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+                [...$scope, $resultId, $line['participant_id'], $line['outcome'], $line['score_value']]
+            );
+        }
+
+        $statement = $this->query(
+            "UPDATE match_results SET status = 'SUBMITTED',
+                 updated_at = GREATEST(UTC_TIMESTAMP(6), TIMESTAMPADD(MICROSECOND, 1, updated_at))
+             WHERE result_id = ? AND status = 'DRAFT'",
+            [$resultId]
+        );
+        if ($statement->rowCount() !== 1) {
+            throw new RuntimeException('Unable to submit corrected result.');
+        }
+
+        $version = $this->query('SELECT updated_at FROM match_results WHERE result_id = ?', [$resultId])->fetchColumn();
+        if ($version === false) {
+            throw new RuntimeException('Missing corrected result version.');
+        }
+        return [$resultId, (string) $version];
+    }
 
     // ==========================================
     // 3. Authorization & Tournament Lock
@@ -831,6 +875,8 @@ final class TournamentResultReviewRepository
                 r.revision_no,
                 r.status,
                 r.entered_by_staff_id,
+                r.corrected_by_staff_id,
+                corrector_user.display_name AS corrected_by_name,
                 r.note,
                 r.submitted_at,
                 r.approved_at,
@@ -850,6 +896,12 @@ final class TournamentResultReviewRepository
                ON u.user_id = s.user_id
               AND u.scope = s.scope
 
+             LEFT JOIN tournament_staff corrector
+               ON corrector.tournament_id = r.tournament_id
+              AND corrector.staff_id = r.corrected_by_staff_id
+             LEFT JOIN users corrector_user
+               ON corrector_user.user_id = corrector.user_id AND corrector_user.scope = corrector.scope
+
              WHERE r.tournament_id = ?
                AND r.tournament_sport_id = ?
                AND r.match_id = ?
@@ -863,8 +915,10 @@ final class TournamentResultReviewRepository
         )->fetchAll(PDO::FETCH_ASSOC);
 
         $result = null;
+        $sourceRevisionId = null;
+        $replacementRevisionId = null;
 
-        foreach ($revisions as $revision) {
+        foreach ($revisions as $index => $revision) {
 
             if (
                 (string) $revision['result_id']
@@ -872,6 +926,13 @@ final class TournamentResultReviewRepository
             ) {
 
                 $result = $revision;
+                if ($revision['corrected_by_staff_id'] !== null && isset($revisions[$index + 1])) {
+                    $sourceRevisionId = (string) $revisions[$index + 1]['result_id'];
+                }
+                if (in_array($revision['status'], ['VOID', 'REJECTED'], true)
+                    && isset($revisions[$index - 1]['corrected_by_staff_id'])) {
+                    $replacementRevisionId = (string) $revisions[$index - 1]['result_id'];
+                }
 
                 break;
             }
@@ -999,12 +1060,6 @@ final class TournamentResultReviewRepository
 
         $blockers = [];
 
-        if ($result['status'] !== 'SUBMITTED') {
-
-            $blockers[] =
-                'ผลการแข่งขันไม่ได้อยู่ในสถานะรอตรวจสอบ';
-        }
-
         if (
             (string) $revisions[0]['result_id']
             !== $resultId
@@ -1048,12 +1103,6 @@ final class TournamentResultReviewRepository
                 'สถานะแมตช์ไม่รองรับการตรวจสอบผล';
         }
 
-        if ($reviews !== []) {
-
-            $blockers[] =
-                'ผลการแข่งขันนี้มีประวัติการตรวจสอบแล้ว';
-        }
-
         foreach ($revisions as $revision) {
 
             if (
@@ -1075,28 +1124,43 @@ final class TournamentResultReviewRepository
         }
 
 
+        $canCorrectApproved = false;
+        if ($blockers === [] && $result['status'] === 'APPROVED' && $context['match_status'] === 'FINISHED'
+            && in_array('APPROVE', array_column($reviews, 'decision'), true)) {
+            try {
+                $this->assertScoreReviewContext($scope, $resultId, $context, $participants);
+                $canCorrectApproved = $this->query(
+                    'SELECT 1 FROM classification_evidence
+                     WHERE tournament_id = ? AND tournament_sport_id = ?
+                       AND source_match_id = ? AND source_result_id = ? LIMIT 1 FOR UPDATE',
+                    [...$scope, $resultId]
+                )->fetchColumn() === false;
+            } catch (DomainException) {
+                $canCorrectApproved = false;
+            }
+        }
+
+        if ($result['status'] !== 'SUBMITTED') {
+            $blockers[] = 'ผลการแข่งขันไม่ได้อยู่ในสถานะรอตรวจสอบ';
+        }
+        if ($reviews !== []) {
+            $blockers[] = 'ผลการแข่งขันนี้มีประวัติการตรวจสอบแล้ว';
+        }
+
         // 4.8 Approval Readiness
         // ผลที่ผิดกติกาสามารถส่งกลับแก้ไขได้
         // แต่ไม่สามารถอนุมัติได้
 
         $approvalError = null;
+        $canCorrect = false;
 
         if ($blockers === []) {
 
             try {
 
-                $this->assertApprovalReady(
-
-                    $scope,
-
-                    $resultId,
-
-                    $context,
-
-                    $participants,
-
-                    $lines
-                );
+                $this->assertScoreReviewContext($scope, $resultId, $context, $participants);
+                $canCorrect = true;
+                $this->assertStoredScores($context, $participants, $lines);
             } catch (DomainException $e) {
 
                 $approvalError = $e->getMessage();
@@ -1121,6 +1185,10 @@ final class TournamentResultReviewRepository
             'approval_error' => $approvalError,
 
             'can_review' => $blockers === [],
+            'can_correct_score' => $canCorrect,
+            'can_correct_approved_score' => $canCorrectApproved,
+            'source_revision_id' => $sourceRevisionId,
+            'replacement_revision_id' => $replacementRevisionId,
 
             'can_approve' =>
             $blockers === []
@@ -1137,12 +1205,11 @@ final class TournamentResultReviewRepository
     // 5. Validate Before Approval
     // ==========================================
 
-    private function assertApprovalReady(
+    private function assertScoreReviewContext(
         array $scope,
         string $resultId,
         array $context,
-        array $participants,
-        array $lines
+        array $participants
     ): void {
 
         // ตรวจผลเฉพาะ SCORE / ROUND_ROBIN
@@ -1236,6 +1303,13 @@ final class TournamentResultReviewRepository
         }
 
 
+        if (count($participants) !== 2) {
+            throw new DomainException('ต้องมีผู้แข่งขันครบสองทีม', 409);
+        }
+    }
+
+    private function assertStoredScores(array $context, array $participants, array $lines): void
+    {
         if (count($lines) !== 2) {
 
             throw new DomainException(
@@ -1374,7 +1448,9 @@ final class TournamentResultReviewRepository
         ) {
 
             throw new DomainException(
-                'กรุณาระบุเหตุผลในการส่งกลับแก้ไข',
+                in_array($decision, ['CORRECT_AND_APPROVE', 'EMERGENCY_CORRECT_AND_APPROVE'], true)
+                    ? 'กรุณาระบุเหตุผลที่แก้คะแนน'
+                    : 'กรุณาระบุเหตุผลในการส่งกลับแก้ไข',
                 422
             );
         }

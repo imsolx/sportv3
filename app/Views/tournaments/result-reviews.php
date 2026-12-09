@@ -215,13 +215,15 @@ if (!defined('BASE_PATH') || !is_array($reviewViewData)) {
         }
     }
 
-    $canReview =
+    $canUseResultForm =
         $detail !== null
-        && $resultStatus === 'SUBMITTED'
         && !$conflict
         && $versionValid
         && $csrfToken !== ''
-        && in_array($httpStatus, [200, 422], true)
+        && in_array($httpStatus, [200, 422], true);
+
+    $canReview = $canUseResultForm
+        && $resultStatus === 'SUBMITTED'
         && ($data['can_review'] ?? false) === true
         && ($detail['can_review'] ?? false) === true;
 
@@ -252,11 +254,18 @@ if (!defined('BASE_PATH') || !is_array($reviewViewData)) {
     }
 
     $hasReviewForm = $allowedDecisions !== [];
+    $isEmergencyCorrection = $canUseResultForm && $resultStatus === 'APPROVED'
+        && ($detail['can_correct_approved_score'] ?? false) === true;
+    $canCorrectScore = $isEmergencyCorrection || ($canReview && ($detail['can_correct_score'] ?? false) === true);
+    $correctionDecision = $isEmergencyCorrection ? 'EMERGENCY_CORRECT_AND_APPROVE' : 'CORRECT_AND_APPROVE';
+    $restoreCorrection = $canCorrectScore && $httpStatus === 422
+        && ($formInput['decision'] ?? '') === $correctionDecision;
 
     $restoreInput =
         $httpStatus === 422
         && $hasReviewForm
         && $formInput !== null
+        && !$restoreCorrection
         && !$conflict;
 
     $selectedDecision = $restoreInput
@@ -853,13 +862,20 @@ if (!defined('BASE_PATH') || !is_array($reviewViewData)) {
 
                     <div>
 
-                        <dt class="text-caption text-muted">ผู้บันทึกผล</dt>
+                        <dt class="text-caption text-muted">ผู้บันทึกผลเดิม</dt>
 
                         <dd class="mt-1 text-menu font-medium">
                             <?= e((string) $result['author_name']) ?>
                         </dd>
 
                     </div>
+
+                    <?php if (($result['corrected_by_name'] ?? null) !== null): ?>
+                        <div>
+                            <dt class="text-caption text-muted">ผู้แก้คะแนน</dt>
+                            <dd class="mt-1 text-menu font-medium"><?= e($result['corrected_by_name']) ?></dd>
+                        </div>
+                    <?php endif; ?>
 
                     <div>
 
@@ -934,6 +950,63 @@ if (!defined('BASE_PATH') || !is_array($reviewViewData)) {
             <!-- ==================================
              12. Review Decision Form
         =================================== -->
+
+            <?php if (($data['source_revision_url'] ?? null) !== null || ($data['replacement_revision_url'] ?? null) !== null): ?>
+                <div class="flex flex-wrap gap-2">
+                    <?php if ($data['source_revision_url'] !== null): ?>
+                        <a href="<?= e($data['source_revision_url']) ?>" class="<?= e($linkClass) ?>">ดูผลก่อนแก้คะแนน</a>
+                    <?php endif; ?>
+                    <?php if ($data['replacement_revision_url'] !== null): ?>
+                        <a href="<?= e($data['replacement_revision_url']) ?>" class="<?= e($linkClass) ?>">ดูผลฉบับที่ใช้แทน</a>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($canCorrectScore): ?>
+                <details class="<?= e($cardClass) ?> p-4" <?= $restoreCorrection ? 'open' : '' ?>>
+                    <summary class="cursor-pointer text-menu font-semibold text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                        <?= $isEmergencyCorrection ? 'แก้คะแนนฉุกเฉิน' : 'แก้คะแนนและอนุมัติ' ?>
+                    </summary>
+
+                    <form method="post" action="<?= e($formUrl) ?>" class="mt-4 space-y-4" id="result-score-correction-form">
+                        <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                        <input type="hidden" name="result_version" value="<?= e($resultVersion) ?>">
+                        <input type="hidden" name="decision" value="<?= e($correctionDecision) ?>">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <?php foreach ($participants as $participant): ?>
+                                <?php
+                                $id = (string) $participant['participant_id'];
+                                $postedScore = $restoreCorrection ? ($formInput['scores'][$id] ?? null) : null;
+                                $score = is_string($postedScore) && strlen($postedScore) <= 19 && preg_match('//u', $postedScore) === 1
+                                    ? $postedScore
+                                    : $formatScore($linesByParticipant[$id]['score_value'] ?? '');
+                                ?>
+                                <label class="grid gap-2 text-menu font-medium">
+                                    คะแนน <?= e((string) $participant['team_name']) ?>
+                                    <input name="scores[<?= e($id) ?>]" inputmode="decimal" maxlength="19" required
+                                        value="<?= e($score === '–' ? '' : $score) ?>"
+                                        class="min-h-control w-full rounded-control border border-border bg-surface px-3 focus-visible:outline-2 focus-visible:outline-primary">
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                        <label class="grid gap-2 text-menu font-medium">
+                            เหตุผลที่แก้คะแนน
+                            <textarea name="comment" rows="3" maxlength="1000" required
+                                class="w-full rounded-control border border-border bg-surface p-3 focus-visible:outline-2 focus-visible:outline-primary"><?= e($restoreCorrection ? (string) ($formInput['comment'] ?? '') : '') ?></textarea>
+                        </label>
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-caption text-muted">
+                                <?= $isEmergencyCorrection
+                                    ? 'คะแนนฉบับใหม่จะใช้แทนผลเดิมและนำไปคำนวณตารางคะแนน'
+                                    : 'ระบบจะอนุมัติคะแนนฉบับใหม่และเก็บคะแนนเดิมไว้ในประวัติ' ?>
+                            </p>
+                            <button type="submit" class="min-h-control rounded-control bg-primary px-4 text-menu font-medium text-white hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary">
+                                <?= $isEmergencyCorrection ? 'อนุมัติผลฉบับแก้ไขฉุกเฉิน' : 'บันทึกคะแนนและอนุมัติ' ?>
+                            </button>
+                        </div>
+                    </form>
+                </details>
+            <?php endif; ?>
 
             <?php if ($hasReviewForm): ?>
 

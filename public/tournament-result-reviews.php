@@ -283,6 +283,7 @@ try {
 
                 $_POST
             );
+            $reviewedUrl = $makeUrl((string) $result['result_id'], $page);
 
 
             // 9.6 Flash Message
@@ -293,7 +294,7 @@ try {
                 'user_id' =>
                 (string) $user['user_id'],
 
-                'url' => $currentUrl,
+                'url' => $reviewedUrl,
 
                 'message' => $result['message'],
             ];
@@ -305,7 +306,7 @@ try {
 
             header(
 
-                'Location: ' . $currentUrl,
+                'Location: ' . $reviewedUrl,
 
                 true,
 
@@ -417,6 +418,8 @@ try {
                     'APPROVE',
                     'REJECT',
                     'REQUEST_CHANGES',
+                    'CORRECT_AND_APPROVE',
+                    'EMERGENCY_CORRECT_AND_APPROVE',
                 ],
 
                 true
@@ -461,6 +464,10 @@ try {
             'comment' => $safeComment,
 
             'result_version' => $safeVersion,
+            'scores' => in_array($safeDecision, ['CORRECT_AND_APPROVE', 'EMERGENCY_CORRECT_AND_APPROVE'], true)
+                && is_array($_POST['scores'] ?? null)
+                ? $_POST['scores']
+                : [],
         ];
 
 
@@ -550,6 +557,11 @@ try {
     $data['form_url'] = $currentUrl;
 
     $data['reload_url'] = $currentUrl;
+    $revisionDetail = $data['selected_result'] ?? [];
+    foreach (['source', 'replacement'] as $relatedRevision) {
+        $relatedId = $revisionDetail[$relatedRevision . '_revision_id'] ?? null;
+        $data[$relatedRevision . '_revision_url'] = $relatedId === null ? null : $makeUrl($relatedId, $page);
+    }
 
 
     $data['previous_url'] = $page > 1

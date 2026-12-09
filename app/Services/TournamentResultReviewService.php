@@ -27,6 +27,8 @@ final class TournamentResultReviewService
         'APPROVE',
         'REJECT',
         'REQUEST_CHANGES',
+        'CORRECT_AND_APPROVE',
+        'EMERGENCY_CORRECT_AND_APPROVE',
     ];
 
 
@@ -442,7 +444,11 @@ final class TournamentResultReviewService
 
             $decision,
 
-            $comment
+            $comment,
+
+            in_array($decision, ['CORRECT_AND_APPROVE', 'EMERGENCY_CORRECT_AND_APPROVE'], true)
+                ? ($input['scores'] ?? null)
+                : null
         );
 
 
@@ -452,6 +458,12 @@ final class TournamentResultReviewService
 
             'APPROVE' =>
             'อนุมัติผลการแข่งขันสำเร็จ',
+
+            'CORRECT_AND_APPROVE' =>
+            'แก้คะแนนและอนุมัติผลการแข่งขันสำเร็จ',
+
+            'EMERGENCY_CORRECT_AND_APPROVE' =>
+            'อนุมัติผลฉบับแก้ไขฉุกเฉินสำเร็จ',
 
             'REJECT' =>
             'บันทึกการไม่อนุมัติผลการแข่งขันสำเร็จ',

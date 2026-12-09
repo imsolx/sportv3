@@ -88,6 +88,10 @@ final class TournamentResultRepository
 
                 )->fetchAll(PDO::FETCH_ASSOC);
 
+            $reviewFeedback = $latest === null
+                ? null
+                : $this->readLatestReviewFeedback($scope);
+
             $unresolved = $this->hasUnresolvedDependencies(
                 $scope
             );
@@ -118,6 +122,7 @@ final class TournamentResultRepository
                 'latest_result' => $latest,
 
                 'result_lines' => $lines,
+                'review_feedback' => $reviewFeedback,
 
                 'has_unresolved_dependencies' => $unresolved,
 
@@ -959,6 +964,38 @@ final class TournamentResultRepository
             $scope
 
         )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+
+    // ==========================================
+    // Read Latest Result Review Feedback
+    // ==========================================
+
+    private function readLatestReviewFeedback(array $scope): ?array
+    {
+        // Keep the last decision visible when a newer revision has no review yet.
+        $feedback = $this->query(
+            "SELECT rv.review_id, rv.result_id, r.revision_no, r.status AS result_status,
+                    rv.reviewer_staff_id, u.display_name AS reviewer_name,
+                    rv.decision, rv.comment, rv.created_at
+             FROM result_reviews rv
+             JOIN match_results r
+               ON r.tournament_id = rv.tournament_id
+              AND r.tournament_sport_id = rv.tournament_sport_id
+              AND r.match_id = rv.match_id
+              AND r.result_id = rv.result_id
+             JOIN tournament_staff s
+               ON s.tournament_id = rv.tournament_id AND s.staff_id = rv.reviewer_staff_id
+             JOIN users u ON u.user_id = s.user_id AND u.scope = s.scope
+             WHERE rv.tournament_id = ?
+               AND rv.tournament_sport_id = ?
+               AND rv.match_id = ?
+             ORDER BY r.revision_no DESC, rv.review_id DESC
+             LIMIT 1",
+            $scope
+        )->fetch(PDO::FETCH_ASSOC);
+
+        return $feedback === false ? null : $feedback;
     }
 
 

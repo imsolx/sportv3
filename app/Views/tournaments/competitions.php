@@ -7,6 +7,7 @@ use App\Services\TournamentCompetitionService;
 
 /** @var array $data */
 /** @var string $formUrl */
+/** @var \Closure $workspaceUrl */
 
 if (!defined('BASE_PATH')) {
     http_response_code(404);
@@ -138,8 +139,17 @@ $stageFormats = array_values(array_unique(array_map(
 $tabs = [
     'pairs' => ['คู่แข่งขัน', 'fa-list'],
     'schedule' => ['ตารางแข่งขัน', 'fa-calendar-days'],
+    'standings' => ['ตารางอันดับ', 'fa-ranking-star'],
     'readiness' => ['ความพร้อม', 'fa-list-check'],
 ];
+
+// URL ตารางอันดับจากบริบทกีฬาที่ผ่านการตรวจสอบแล้ว
+$standingsUrl = 'tournament-standings.php?'
+    . http_build_query([
+        'tournament_id' => $tournamentId,
+        'tournament_sport_id' => $data['selected_sport_id'],
+    ], '', '&', PHP_QUERY_RFC3986);
+
 $metrics = [
     'stages' => ['ช่วงการแข่งขัน', 'fa-layer-group'],
     'matches' => ['แมตช์', 'fa-futbol'],
@@ -284,15 +294,51 @@ $statusAction = match ($data['lifecycle_target']) {
         </dl>
     <?php endif; ?>
 
-    <nav class="flex flex-wrap gap-x-4 border-b border-border" aria-label="มุมมองการจัดการแข่งขัน">
-        <?php foreach ($tabs as $key => [$label, $icon]): ?>
-            <a href="<?= e($workspaceUrl($key)) ?>" <?= $tab === $key ? 'aria-current="page"' : '' ?>
-                class="inline-flex min-h-control items-center gap-1.5 border-b-2 px-2 text-menu font-medium focus-visible:outline-2 focus-visible:outline-primary
-                    <?= $tab === $key ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-primary' ?>">
-                <i class="fa-solid <?= e($icon) ?>" aria-hidden="true"></i> <?= e($label) ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
+<nav class="flex flex-wrap gap-x-4 border-b border-border"
+     aria-label="มุมมองการจัดการแข่งขัน">
+
+    <?php foreach ($tabs as $key => [$label, $icon]): ?>
+
+        <?php
+
+        // Standings ใช้ Read-only Endpoint แยก
+        // แท็บอื่นรักษา Workspace URL เดิม
+
+        $tabUrl = $key === 'standings'
+
+            ? $standingsUrl
+
+            : $workspaceUrl($key);
+
+        ?>
+
+        <a href="<?= e($tabUrl) ?>"
+
+           <?= $tab === $key
+               ? 'aria-current="page"'
+               : '' ?>
+
+           class="inline-flex min-h-control
+                  items-center gap-1.5 border-b-2
+                  px-2 text-menu font-medium
+                  focus-visible:outline-2
+                  focus-visible:outline-primary
+
+                  <?= $tab === $key
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-muted hover:text-primary' ?>">
+
+            <i class="fa-solid <?= e($icon) ?>"
+               aria-hidden="true"></i>
+
+            <?= e($label) ?>
+
+        </a>
+
+    <?php endforeach; ?>
+
+</nav>
+
 
     <?php if ($tab === 'schedule'): ?>
         <?php require BASE_PATH . '/app/Views/tournaments/competition-schedule.php'; ?>

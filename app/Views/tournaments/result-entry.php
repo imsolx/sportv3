@@ -777,9 +777,10 @@ $scoreInputClass = '
             </div>
 
         </div>
+    <?php endif; ?>
 
 
-        <!-- ==================================
+    <!-- ==================================
          Result Review Feedback
     =================================== -->
 
@@ -964,11 +965,11 @@ $scoreInputClass = '
         <?php endif; ?>
 
 
-        action="<?= e($data['form_url']) ?>"
-
-        id="score-entry-form"
-
-        class="space-y-4">
+    <?php if ($hasWriteForm): ?>
+        <form method="post"
+            action="<?= e($data['form_url']) ?>"
+            id="score-entry-form"
+            class="space-y-4">
 
 
         <!-- CSRF Protection -->

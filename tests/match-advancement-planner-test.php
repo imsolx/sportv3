@@ -1,0 +1,25 @@
+<?php
+require dirname(__DIR__) . '/app/Services/Scoring/MatchAdvancementPlanner.php';
+use App\Services\Scoring\MatchAdvancementPlanner;
+$p = new MatchAdvancementPlanner();
+$scope = ['tournament_id'=>'1','tournament_sport_id'=>'2','match_id'=>'10'];
+$s = $scope + ['stage_id'=>'3','group_id'=>null,'round_no'=>1,'result_id'=>'90','stage_format'=>'KNOCKOUT','purpose'=>'COMPETITION','scoring_mode'=>'SCORE','match_status'=>'FINISHED','result_status'=>'APPROVED'];
+$ps = [$scope + ['stage_id'=>'3','participant_id'=>'100','entry_id'=>'11','team_id'=>'1','slot_no'=>1],$scope + ['stage_id'=>'3','participant_id'=>'101','entry_id'=>'12','team_id'=>'2','slot_no'=>2]];
+$ls = [$scope + ['result_id'=>'90','participant_id'=>'100','outcome'=>'WIN','score_value'=>'3.000000','placement'=>null],$scope + ['result_id'=>'90','participant_id'=>'101','outcome'=>'LOSS','score_value'=>'1.000000','placement'=>null]];
+$d=['tournament_id'=>'1','tournament_sport_id'=>'2','source_match_id'=>'10','target_match_id'=>'20','target_slot'=>1,'source_outcome'=>'WINNER','source_placement'=>null,'target_stage_id'=>'3','target_round_no'=>2,'target_group_id'=>null];
+$ds=[$d,array_replace($d,['target_match_id'=>'21','source_outcome'=>'LOSER'])];
+$n=0;$test=function($name,$f)use(&$n){if(!$f())throw new RuntimeException($name);++$n;echo "PASS $name\n";};
+$reject=function($s,$ps,$ls,$ds)use($p){try{$p->plan($s,$ps,$ls,$ds);return false;}catch(DomainException $e){return $e->getCode()===409;}};
+$test('winner and loser mapping',fn()=>array_column($p->plan($s,$ps,$ls,$ds),'entry_id')===['11','12']);
+$test('final with no dependencies',fn()=> $p->plan($s,$ps,$ls,[])===[]);
+$test('unapproved',fn()=> $reject(array_replace($s,['result_status'=>'SUBMITTED']),$ps,$ls,$ds));
+$test('unfinished',fn()=> $reject(array_replace($s,['match_status'=>'LIVE']),$ps,$ls,$ds));
+$test('draw',fn()=> $reject($s,$ps,[array_replace($ls[0],['outcome'=>'DRAW']),$ls[1]],$ds));
+$test('wrong result revision',fn()=> $reject($s,$ps,[array_replace($ls[0],['result_id'=>'91']),$ls[1]],$ds));
+$test('cross sport',fn()=> $reject($s,$ps,$ls,[array_replace($d,['tournament_sport_id'=>'9'])]));
+$test('cross stage',fn()=> $reject($s,$ps,$ls,[array_replace($d,['target_stage_id'=>'9'])]));
+$test('backward dependency',fn()=> $reject($s,$ps,$ls,[array_replace($d,['target_round_no'=>1])]));
+$test('duplicate winner destination',fn()=> $reject($s,$ps,$ls,[$d,array_replace($d,['target_match_id'=>'22'])]));
+$test('duplicate team',fn()=> $reject($s,[$ps[0],array_replace($ps[1],['team_id'=>'1'])],$ls,$ds));
+$test('placement unsupported',fn()=> $reject($s,$ps,$ls,[array_replace($d,['source_outcome'=>'PLACEMENT','source_placement'=>1])]));
+echo "Advancement Planner: $n/12\n";

@@ -49,7 +49,8 @@ $copy = function (string $table) use (&$copy, &$created, $parents, $pdo): void {
     $created[$table] = true;
 };
 foreach (['audit_logs', 'role_permissions', 'match_officials', 'match_dependencies', 'venues', 'match_participants',
-    'result_lines', 'group_entries', 'rule_rank_points', 'user_sessions', 'login_rate_limits'] as $table) {
+    'result_lines', 'result_reviews', 'result_segments', 'classification_evidence',
+    'group_entries', 'rule_rank_points', 'user_sessions', 'login_rate_limits'] as $table) {
     $copy($table);
 }
 foreach (['assert_sport_active', 'assert_draft_result'] as $routine) {

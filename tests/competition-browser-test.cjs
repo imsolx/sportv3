@@ -534,6 +534,68 @@ const img = name => path.join(process.env.SPORTV3_TEST_ARTIFACTS || require("nod
         await official.screenshot({ path: img('result-submitted') });
         console.log('PASS date bounds, batch crossing project end, assigned score entry, validation, stale result revision, draft and submit');
 
+        const reviewUrl = `${site}/tournament-result-reviews.php?tournament_id=2&result_id=${draftId}&page=1`;
+        await page.goto(reviewUrl);
+        const correction = page.locator('#result-score-correction-form');
+        await page.getByText('แก้คะแนนและอนุมัติ', { exact: true }).click();
+        const correctedScores = correction.locator('input[name^="scores["]');
+        assert.deepEqual(await correctedScores.evaluateAll(inputs => inputs.map(input => input.value)), ['4', '1']);
+        await correctedScores.nth(0).fill('0');
+        await correction.locator('textarea[name="comment"]').fill('แก้คะแนนตามใบบันทึกการแข่งขัน');
+        const correctionInput = await correction.evaluate(form => Object.fromEntries(new FormData(form)));
+        const scorerReview = await official.request.post(reviewUrl, {
+            form: { ...correctionInput, csrf_token: submitSnapshot.csrf_token },
+        });
+        assert.equal(scorerReview.status(), 403);
+        const invalidCorrection = await page.request.post(reviewUrl, {
+            form: { ...correctionInput, [fields[0]]: 'invalid' },
+        });
+        assert.equal(invalidCorrection.status(), 422);
+        await page.screenshot({ path: img('result-correction-form') });
+        await Promise.all([
+            page.waitForNavigation(),
+            correction.getByRole('button', { name: 'บันทึกคะแนนและอนุมัติ', exact: true }).click(),
+        ]);
+        await page.getByText('แก้คะแนนและอนุมัติผลการแข่งขันสำเร็จ', { exact: true }).waitFor();
+        assert.notEqual(new URL(page.url()).searchParams.get('result_id'), draftId);
+        await page.getByText('ผู้แก้คะแนน', { exact: true }).waitFor();
+        await page.getByText('อนุมัติแล้ว', { exact: true }).first().waitFor();
+        const staleCorrection = await page.request.post(reviewUrl, { form: correctionInput });
+        assert.equal(staleCorrection.status(), 409);
+        await official.reload();
+        await official.getByText('อนุมัติแล้ว', { exact: true }).first().waitFor();
+        await page.screenshot({ path: img('result-correction-approved') });
+        console.log('PASS project admin corrects and approves independently, scorer denied, original revision retained');
+
+        const approvedUrl = page.url();
+        await page.getByText('แก้คะแนนฉุกเฉิน', { exact: true }).click();
+        assert.deepEqual(await correctedScores.evaluateAll(inputs => inputs.map(input => input.value)), ['0', '1']);
+        await correctedScores.nth(0).fill('3');
+        await correction.locator('textarea[name="comment"]').fill('ตรวจพบคะแนนผิดหลังอนุมัติ');
+        const emergencyInput = await correction.evaluate(form => Object.fromEntries(new FormData(form)));
+        const missingReason = await page.request.post(approvedUrl, { form: { ...emergencyInput, comment: '' } });
+        assert.equal(missingReason.status(), 422);
+        const scorerEmergency = await official.request.post(approvedUrl, {
+            form: { ...emergencyInput, csrf_token: submitSnapshot.csrf_token },
+        });
+        assert.equal(scorerEmergency.status(), 403);
+        await page.screenshot({ path: img('emergency-correction-form') });
+        await Promise.all([
+            page.waitForNavigation(),
+            correction.getByRole('button', { name: 'อนุมัติผลฉบับแก้ไขฉุกเฉิน', exact: true }).click(),
+        ]);
+        await page.getByText('อนุมัติผลฉบับแก้ไขฉุกเฉินสำเร็จ', { exact: true }).waitFor();
+        const emergencyUrl = page.url();
+        assert.notEqual(emergencyUrl, approvedUrl);
+        await page.getByRole('link', { name: 'ดูผลก่อนแก้คะแนน' }).click();
+        assert.equal(page.url(), approvedUrl);
+        assert.equal(await page.getByText('แก้คะแนนฉุกเฉิน', { exact: true }).count(), 0);
+        await page.getByRole('link', { name: 'ดูผลฉบับที่ใช้แทน' }).click();
+        assert.equal(page.url(), emergencyUrl);
+        const staleEmergency = await page.request.post(approvedUrl, { form: emergencyInput });
+        assert.equal(staleEmergency.status(), 409);
+        console.log('PASS emergency correction replaces an approved score and links both revisions');
+
         assert.deepEqual(errors, []);
         console.log('PASS rejects malformed POST and no browser page/console errors');
     } finally {
