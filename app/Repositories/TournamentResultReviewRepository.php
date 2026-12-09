@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Services\Scoring\MatchAdvancementPlanner;
 use App\Services\Scoring\ScoreCalculator;
 use DomainException;
 use PDO;
@@ -297,7 +298,7 @@ final class TournamentResultReviewRepository
                 // 2.3 Review Permission & Readiness
 
                 $emergencyCorrection = $decision === 'EMERGENCY_CORRECT_AND_APPROVE';
-                if ($emergencyCorrection && !$detail['can_correct_approved_score']) {
+                if ($emergencyCorrection && ($context['stage_format'] === 'KNOCKOUT' || !$detail['can_correct_approved_score'])) {
                     throw new DomainException('ผลที่อนุมัติแล้วรายการนี้ไม่สามารถแก้ไขได้', 409);
                 }
 
@@ -414,6 +415,12 @@ final class TournamentResultReviewRepository
                 }
 
 
+                $advancement = null;
+                if ($verdict === 'APPROVE' && $context['stage_format'] === 'KNOCKOUT') {
+                    $advancement = (new MatchAdvancementRepository($this->pdo, new MatchAdvancementPlanner()))
+                        ->applyWithinApproval($tid, $sid, $mid, $resultId, $uid);
+                }
+
                 // 2.7 Verify Saved Result
 
                 $saved = $this->query(
@@ -500,6 +507,10 @@ final class TournamentResultReviewRepository
                     $after['result_lines'] = $correctedLines;
                     $after['source_review_id'] = $sourceReviewId;
                     $after['source_result_status'] = $emergencyCorrection ? 'VOID' : 'REJECTED';
+                }
+
+                if ($advancement !== null) {
+                    $after['advanced_participants'] = $advancement['inserted'];
                 }
 
                 $this->writeAudit(
@@ -805,6 +816,9 @@ final class TournamentResultReviewRepository
             "SELECT
                 m.match_id,
                 m.match_code,
+                m.stage_id,
+                m.group_id,
+                m.round_no,
                 m.status AS match_status,
                 m.purpose,
                 m.starts_at,
@@ -959,6 +973,7 @@ final class TournamentResultReviewRepository
 
             "SELECT
                 p.participant_id,
+                p.entry_id,
                 p.slot_no,
 
                 e.team_id,
@@ -1125,7 +1140,8 @@ final class TournamentResultReviewRepository
 
 
         $canCorrectApproved = false;
-        if ($blockers === [] && $result['status'] === 'APPROVED' && $context['match_status'] === 'FINISHED'
+        if ($blockers === [] && $context['stage_format'] === 'ROUND_ROBIN'
+            && $result['status'] === 'APPROVED' && $context['match_status'] === 'FINISHED'
             && in_array('APPROVE', array_column($reviews, 'decision'), true)) {
             try {
                 $this->assertScoreReviewContext($scope, $resultId, $context, $participants);
@@ -1218,7 +1234,8 @@ final class TournamentResultReviewRepository
         if (
             $context['scoring_mode'] !== 'SCORE'
 
-            || $context['stage_format'] !== 'ROUND_ROBIN'
+            || !in_array($context['stage_format'], ['ROUND_ROBIN', 'KNOCKOUT'], true)
+            || ($context['stage_format'] === 'KNOCKOUT' && ($context['group_id'] !== null || (int) $context['allow_draw'] !== 0))
 
             || $context['purpose'] !== 'COMPETITION'
         ) {
@@ -1230,39 +1247,9 @@ final class TournamentResultReviewRepository
         }
 
 
-        // ยังไม่รองรับ Match Advancement
-
-        if ($this->query(
-
-            "SELECT 1
-
-             FROM match_dependencies
-
-             WHERE tournament_id = ?
-               AND tournament_sport_id = ?
-
-               AND (
-                   source_match_id = ?
-                   OR target_match_id = ?
-               )
-
-             LIMIT 1 FOR UPDATE",
-
-            [
-                $scope[0],
-                $scope[1],
-                $scope[2],
-                $scope[2],
-            ]
-
-        )->fetchColumn() !== false) {
-
-            throw new DomainException(
-                'ยังไม่รองรับการอนุมัติแมตช์ที่เชื่อมรอบการแข่งขัน',
-                409
-            );
+        if ((new MatchScoreDependencies($this->pdo))->blocked($scope, $context, $participants, true)) {
+            throw new DomainException('ทีมจากแมตช์ต้นทางยังไม่พร้อมหรือไม่ตรงกับผลที่อนุมัติ', 409);
         }
-
 
         // ไม่อนุมัติคะแนนย่อยที่ยังไม่มี Calculator
 

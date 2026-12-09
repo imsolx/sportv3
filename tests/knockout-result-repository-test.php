@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+// The shared runner creates a fresh synthetic schema. This test never targets the application schema.
+if (PHP_SAPI !== 'cli' || getenv('SPORTV3_TEST_CREATE') !== '1') {
+    exit("NOT TESTED: set SPORTV3_TEST_CREATE=1 for the isolated fixture.\n");
+}
+require dirname(__DIR__) . '/app/bootstrap.php';
+require __DIR__ . '/competition-integration-test.php';
+
+use App\Repositories\MatchAdvancementRepository;
+use App\Repositories\TournamentResultRepository;
+use App\Repositories\TournamentResultReviewRepository;
+use App\Services\Scoring\MatchAdvancementPlanner;
+
+$pdo->exec("INSERT INTO tournaments (tournament_id,slug,name,owner_user_id,starts_on,ends_on)
+    VALUES (3,'advancement-fixture','Knockout advancement fixture',1,'2030-05-01','2030-05-02')");
+$pdo->exec("INSERT INTO tournament_staff (staff_id,tournament_id,user_id,role_code,status) VALUES
+    (10,3,1,'OPERATION_ADMIN','ACTIVE'),(11,3,2,'SPORT_MANAGER','ACTIVE'),(12,3,3,'MATCH_OFFICIAL','ACTIVE')");
+$pdo->exec("INSERT INTO tournament_sports (tournament_sport_id,tournament_id,sport_id,event_code,display_name)
+    VALUES (4,3,1,'knockout-fixture','Knockout fixture event')");
+$pdo->exec("INSERT INTO sport_staff_assignments (tournament_id,tournament_sport_id,staff_id,duty)
+    VALUES (3,4,11,'MANAGER'),(3,4,12,'REFEREE')");
+$pdo->exec("INSERT INTO sport_rules (rule_id,tournament_id,tournament_sport_id,version_no,scoring_mode,allow_draw)
+    VALUES (4,3,4,1,'SCORE',0)");
+foreach (['A','B','C','D'] as $i => $team) {
+    $teamId = 11 + $i;
+    $entryId = 51 + $i;
+    $pdo->prepare('INSERT INTO teams (team_id,tournament_id,code,name) VALUES (?,3,?,?)')
+        ->execute([$teamId, $team, $team]);
+    $pdo->prepare("INSERT INTO team_sport_entries (entry_id,tournament_id,tournament_sport_id,team_id,entry_code,status)
+        VALUES (?,3,4,?,'A','CONFIRMED')")->execute([$entryId, $teamId]);
+}
+$venue = (string) $repo->createVenue('3', '4', '1', 'Knockout fixture court');
+$stageId = $repo->createStage('3', '4', '1', 'Four-team knockout', 'KNOCKOUT', ['51','52','53','54'],
+    null, '4', null, ['slots'=>['51','52','53','54'], 'third'=>true]);
+$matches = $pdo->query('SELECT match_id,match_code FROM matches WHERE stage_id=' . (int) $stageId . ' ORDER BY match_id')->fetchAll();
+[$semi1, $semi2, $final, $third] = array_map('strval', array_column($matches, 'match_id'));
+check(str_ends_with($matches[3]['match_code'], '_THIRD'), 'KO-01 fixture has a third-place match');
+foreach ([$semi1, $semi2, $final, $third] as $index => $matchId) {
+    $start = sprintf('2030-05-01T%02d:00', 9 + $index);
+    $end = sprintf('2030-05-01T%02d:45', 9 + $index);
+    $repo->manageMatch('3','4','1',$matchId,$readVersion($matchId),'schedule_match',[$start,$end,$venue]);
+    $repo->manageMatch('3','4','1',$matchId,$readVersion($matchId),'assign_official',['12','REFEREE',null,null]);
+}
+$pdo->exec("UPDATE tournaments SET status='ONGOING' WHERE tournament_id=3");
+$pdo->exec("UPDATE tournament_sports SET competition_status='ONGOING' WHERE tournament_sport_id=4");
+
+$recording = new TournamentResultRepository($pdo);
+$reviews = new TournamentResultReviewRepository($pdo);
+$entries = static fn (string $match): array => array_map('strval', $pdo->query(
+    'SELECT entry_id FROM match_participants WHERE match_id=' . (int)$match . ' ORDER BY slot_no'
+)->fetchAll(PDO::FETCH_COLUMN));
+$submit = static function (string $match, string $first, string $second) use ($recording): array {
+    $before = $recording->read('3','3','4',$match);
+    $ids = array_column($before['participants'], 'participant_id');
+    return $recording->saveScore('3','3','4',$match,'submit',[
+        'match_version'=>$before['context']['match_updated_at'], 'result_id'=>'0', 'result_version'=>'',
+    ], array_combine($ids, [$first, $second]));
+};
+$approve = static fn (array $result) => $reviews->review('3','1',$result['result_id'],$result['updated_at'],'APPROVE');
+$staged = $submit($semi1, '3', '1');
+check($entries($final) === [] && $entries($third) === [], 'KO-02 submission does not advance participants');
+rejects(403, fn () => $reviews->review('3','3',$staged['result_id'],$staged['updated_at'],'APPROVE'), 'KO-03 scorer cannot approve');
+$pdo->exec("CREATE TRIGGER fixture_advancement_failure BEFORE INSERT ON audit_logs FOR EACH ROW
+    BEGIN IF NEW.action_code = 'tournament.result.approved' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Fixture approval audit failure'; END IF; END");
+try {
+    try {
+        $approve($staged);
+        throw new RuntimeException('Expected audit failure');
+    } catch (PDOException $exception) {
+        check(str_contains($exception->getMessage(), 'Fixture approval audit failure'), 'KO-04 inject failure after advancement');
+    }
+    $pending = $reviews->read('3','1',$staged['result_id'])['selected_result'];
+    check($entries($final) === [] && $entries($third) === []
+        && $pending['result']['status'] === 'SUBMITTED' && $pending['reviews'] === []
+        && $pending['context']['match_status'] === 'SCHEDULED', 'KO-05 roll back result, match, review and propagation');
+} finally {
+    $pdo->exec('DROP TRIGGER fixture_advancement_failure');
+}
+$wrongSlot = $pdo->prepare('INSERT INTO match_participants (tournament_id,tournament_sport_id,stage_id,match_id,entry_id,slot_no)
+    VALUES (3,4,?,?,54,1)');
+$wrongSlot->execute([$stageId, $final]);
+rejects(409, fn () => $approve($staged), 'KO-06 occupied target rejects approval');
+check($entries($final) === ['54'] && $entries($third) === []
+    && $reviews->read('3','1',$staged['result_id'])['selected_result']['result']['status'] === 'SUBMITTED',
+    'KO-07 occupied target does not change the bracket or approval');
+$pdo->exec('DELETE FROM match_participants WHERE match_id=' . (int) $final . ' AND slot_no=1');
+$firstApproval = $approve($staged);
+check($entries($final) === ['51'] && $entries($third) === ['52']
+    && !$recording->read('3','3','4',$final)['score_entry_ready'], 'KO-08 one semifinal advances both outcomes and final waits');
+rejects(409, fn () => $approve($staged), 'KO-09 repeated stale approval is rejected');
+
+$processor = new MatchAdvancementRepository($pdo, new MatchAdvancementPlanner());
+$pdo->beginTransaction();
+$replay = $processor->applyWithinApproval('3','4',$semi1,$staged['result_id'],'1');
+$pdo->commit();
+check($replay['inserted_count'] === 0 && $replay['unchanged_count'] === 2, 'KO-10 advancement replay is a no-op');
+rejects(409, fn () => $reviews->review('3','1',$staged['result_id'],$firstApproval['updated_at'],
+    'EMERGENCY_CORRECT_AND_APPROVE','Fixture',[]), 'KO-11 approved knockout correction is blocked on the server');
+
+$second = $submit($semi2,'2','0');
+$approve($second);
+check($entries($final) === ['51','53'] && $entries($third) === ['52','54']
+    && $recording->read('3','3','4',$final)['score_entry_ready'], 'KO-12 both semifinals fill final and third-place slots');
+$champion = $approve($submit($final,'4','2'));
+check($champion['status'] === 'APPROVED' && $champion['match_status'] === 'FINISHED', 'KO-13 approve final with no outbound dependency');
+echo "PASS knockout approval integration\n";
