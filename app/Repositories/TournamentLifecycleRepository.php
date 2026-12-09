@@ -171,29 +171,6 @@ final class TournamentLifecycleRepository
                 );
             }
 
-            // ยังไม่เปิดสายการแข่งขันที่มี Dependency
-            // จนกว่าจะพัฒนา Match Advancement
-
-            if ($this->exists(
-
-                "SELECT 1
-                 FROM match_dependencies
-                 WHERE tournament_id = ?
-                   AND tournament_sport_id = ?
-                 LIMIT 1 FOR UPDATE",
-
-                [$tid, $sid]
-
-            )) {
-
-                $this->block(
-                    $blockers,
-                    'DEPENDENCIES_NOT_SUPPORTED',
-                    $name . ': ยังไม่รองรับการเลื่อนทีมเข้าสู่รอบถัดไป',
-                    $sid
-                );
-            }
-
             // ป้องกันข้อมูลผลเดิมที่ขัดกับ Lifecycle
 
             if ($this->exists(
@@ -230,6 +207,7 @@ final class TournamentLifecycleRepository
                 continue;
             }
 
+            $incoming = $this->inspectDependencies($tid, $sid, $name, $matches, $blockers);
             foreach ($matches as $match) {
 
                 $this->inspectMatch(
@@ -238,6 +216,7 @@ final class TournamentLifecycleRepository
                     $name,
                     $tournament,
                     $match,
+                    $incoming[$match['match_id']] ?? [],
                     $blockers,
                     $resources
                 );
@@ -311,6 +290,9 @@ final class TournamentLifecycleRepository
             "SELECT
                 m.match_id,
                 m.match_code,
+                m.stage_id,
+                m.group_id,
+                m.round_no,
                 m.purpose,
                 m.status,
                 m.starts_at,
@@ -318,6 +300,7 @@ final class TournamentLifecycleRepository
                 m.venue_id,
 
                 r.scoring_mode,
+                r.allow_draw,
 
                 cs.format AS stage_format,
 
@@ -359,12 +342,58 @@ final class TournamentLifecycleRepository
     // 4. ตรวจสอบความพร้อมของแต่ละแมตช์
     // ==========================================
 
+    private function inspectDependencies(string $tid, string $sid, string $sportName, array $matches, array &$blockers): array
+    {
+        $byId = array_column($matches, null, 'match_id');
+        $edges = $this->query(
+            'SELECT source_match_id, target_match_id, target_slot, source_outcome, source_placement
+             FROM match_dependencies WHERE tournament_id = ? AND tournament_sport_id = ?
+             ORDER BY target_match_id, target_slot FOR UPDATE',
+            [$tid, $sid]
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $incoming = [];
+        $incomingSources = [];
+        $outcomes = [];
+        foreach ($edges as $edge) {
+            $sourceId = (string) $edge['source_match_id'];
+            $targetId = (string) $edge['target_match_id'];
+            $source = $byId[$sourceId] ?? null;
+            $target = $byId[$targetId] ?? null;
+            $slot = (int) $edge['target_slot'];
+            $outcome = $edge['source_outcome'];
+
+            // Every edge must increase round number, which also rules out cycles.
+            if ($source === null || $target === null
+                || $source['stage_format'] !== 'KNOCKOUT' || $target['stage_format'] !== 'KNOCKOUT'
+                || (string) $source['stage_id'] !== (string) $target['stage_id']
+                || (int) $source['round_no'] >= (int) $target['round_no']
+                || !in_array($slot, [1, 2], true) || $edge['source_placement'] !== null
+                || !in_array($outcome, ['WINNER', 'LOSER'], true)
+                || isset($incoming[$targetId][$slot]) || isset($outcomes[$sourceId][$outcome])
+                || isset($incomingSources[$targetId][$sourceId])) {
+                $this->block($blockers, 'INVALID_MATCH_DEPENDENCY',
+                    $sportName . ': แมตช์ต้นทางหรือปลายทางในสายไม่ถูกต้อง', $sid, $targetId);
+                continue;
+            }
+
+            $incoming[$targetId][$slot] = $slot;
+            $incomingSources[$targetId][$sourceId] = true;
+            $outcomes[$sourceId][$outcome] = true;
+            if ($source['ends_at'] !== null && $target['starts_at'] !== null && $source['ends_at'] > $target['starts_at']) {
+                $this->block($blockers, 'DEPENDENCY_SCHEDULE_CONFLICT',
+                    $sportName . ': แมตช์ปลายทางเริ่มก่อนแมตช์ต้นทางจบ', $sid, $targetId);
+            }
+        }
+        return $incoming;
+    }
+
     private function inspectMatch(
         string $tid,
         string $sid,
         string $sportName,
         array $tournament,
         array $match,
+        array $incomingSlots,
         array &$blockers,
         array &$resources
     ): void {
@@ -383,14 +412,15 @@ final class TournamentLifecycleRepository
 
             || $match['scoring_mode'] !== 'SCORE'
 
-            || $match['stage_format'] !== 'ROUND_ROBIN'
+            || !in_array($match['stage_format'], ['ROUND_ROBIN', 'KNOCKOUT'], true)
+            || ($match['stage_format'] === 'KNOCKOUT' && ($match['group_id'] !== null || (int) $match['allow_draw'] !== 0))
         ) {
 
             $this->block(
                 $blockers,
                 'UNSUPPORTED_MATCH_FORMAT',
                 $prefix
-                    . 'ระยะแรกรองรับ SCORE แบบพบกันหมดเท่านั้น',
+                    . 'รองรับ SCORE แบบพบกันหมดหรือแพ้คัดออกแบบไม่แบ่งกลุ่มและไม่เสมอ',
                 $sid,
                 $mid
             );
@@ -463,33 +493,15 @@ final class TournamentLifecycleRepository
             $mid
         );
 
-        if (
-            count($participants) !== 2
-
-            || (int) $participants[0]['slot_no'] !== 1
-
-            || (int) $participants[1]['slot_no'] !== 2
-        ) {
-
-            $this->block(
-                $blockers,
-                'INVALID_PARTICIPANTS',
-                $prefix . 'ต้องมีผู้แข่งขันครบสองทีม',
-                $sid,
-                $mid
-            );
-        } elseif (
-            (string) $participants[0]['team_id']
-            === (string) $participants[1]['team_id']
-        ) {
-
-            $this->block(
-                $blockers,
-                'DUPLICATE_TEAM',
-                $prefix . 'ทีมแข่งขันทั้งสองฝั่งซ้ำกัน',
-                $sid,
-                $mid
-            );
+        $seededSlots = array_map('intval', array_column($participants, 'slot_no'));
+        $plannedSlots = [...$seededSlots, ...$incomingSlots];
+        sort($plannedSlots);
+        if ($plannedSlots !== [1, 2]) {
+            $this->block($blockers, 'INVALID_PARTICIPANTS',
+                $prefix . 'แต่ละตำแหน่งต้องมีทีมจริงหรือแมตช์ต้นทางที่ถูกต้อง', $sid, $mid);
+        } elseif (count($participants) === 2
+            && (string) $participants[0]['team_id'] === (string) $participants[1]['team_id']) {
+            $this->block($blockers, 'DUPLICATE_TEAM', $prefix . 'พบทีมแข่งขันซ้ำ', $sid, $mid);
         }
 
         foreach ($participants as $participant) {

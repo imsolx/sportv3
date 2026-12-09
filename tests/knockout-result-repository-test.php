@@ -12,6 +12,8 @@ require __DIR__ . '/competition-integration-test.php';
 use App\Repositories\MatchAdvancementRepository;
 use App\Repositories\TournamentResultRepository;
 use App\Repositories\TournamentResultReviewRepository;
+use App\Repositories\TournamentStatusRepository;
+use App\Services\TournamentStatusPolicy;
 use App\Services\Scoring\MatchAdvancementPlanner;
 
 $pdo->exec("INSERT INTO tournaments (tournament_id,slug,name,owner_user_id,starts_on,ends_on)
@@ -38,14 +40,28 @@ $stageId = $repo->createStage('3', '4', '1', 'Four-team knockout', 'KNOCKOUT', [
 $matches = $pdo->query('SELECT match_id,match_code FROM matches WHERE stage_id=' . (int) $stageId . ' ORDER BY match_id')->fetchAll();
 [$semi1, $semi2, $final, $third] = array_map('strval', array_column($matches, 'match_id'));
 check(str_ends_with($matches[3]['match_code'], '_THIRD'), 'KO-01 fixture has a third-place match');
-foreach ([$semi1, $semi2, $final, $third] as $index => $matchId) {
+$byeStage = $repo->createStage('3','4','1','Three-team BYE','KNOCKOUT',['51','52','53'],
+    null,'4',null,['slots'=>['51',null,'52','53']]);
+[$byeSemi, $byeFinal] = array_map('strval', $pdo->query(
+    'SELECT match_id FROM matches WHERE stage_id=' . (int) $byeStage . ' ORDER BY round_no,match_id'
+)->fetchAll(PDO::FETCH_COLUMN));
+foreach ([$semi1, $semi2, $final, $third, $byeSemi, $byeFinal] as $index => $matchId) {
     $start = sprintf('2030-05-01T%02d:00', 9 + $index);
     $end = sprintf('2030-05-01T%02d:45', 9 + $index);
     $repo->manageMatch('3','4','1',$matchId,$readVersion($matchId),'schedule_match',[$start,$end,$venue]);
     $repo->manageMatch('3','4','1',$matchId,$readVersion($matchId),'assign_official',['12','REFEREE',null,null]);
 }
-$pdo->exec("UPDATE tournaments SET status='ONGOING' WHERE tournament_id=3");
-$pdo->exec("UPDATE tournament_sports SET competition_status='ONGOING' WHERE tournament_sport_id=4");
+$lifecycle = new TournamentStatusRepository($pdo, new TournamentStatusPolicy());
+$slot = $pdo->prepare('UPDATE match_dependencies SET target_slot=? WHERE target_match_id=? AND source_match_id=?');
+$slot->execute([3,$final,$semi1]);
+$blocked = $lifecycle->inspectReadiness('3','1','1','PUBLISHED');
+check(!$blocked['ready'] && in_array('INVALID_MATCH_DEPENDENCY', array_column($blocked['blockers'], 'code'), true),
+    'KO-14 invalid bracket slot blocks publication');
+$slot->execute([1,$final,$semi1]);
+check($lifecycle->inspectReadiness('3','1','1','PUBLISHED')['ready']
+    && $lifecycle->updateStatus('3','1','1','PUBLISHED'), 'KO-15 Knockout publishes while valid future slots are empty');
+check($lifecycle->inspectReadiness('3','1','2','ONGOING')['ready']
+    && $lifecycle->updateStatus('3','1','2','ONGOING'), 'KO-16 start Knockout with unresolved valid slots');
 
 $recording = new TournamentResultRepository($pdo);
 $reviews = new TournamentResultReviewRepository($pdo);
@@ -106,4 +122,18 @@ check($entries($final) === ['51','53'] && $entries($third) === ['52','54']
     && $recording->read('3','3','4',$final)['score_entry_ready'], 'KO-12 both semifinals fill final and third-place slots');
 $champion = $approve($submit($final,'4','2'));
 check($champion['status'] === 'APPROVED' && $champion['match_status'] === 'FINISHED', 'KO-13 approve final with no outbound dependency');
+$thirdSubmission = $submit($third,'1','2');
+$thirdContext = $recording->read('3','3','4',$third);
+$thirdScores = array_combine(array_column($thirdContext['participants'], 'participant_id'), ['2','1']);
+$corrected = $reviews->review('3','1',$thirdSubmission['result_id'],$thirdSubmission['updated_at'],
+    'CORRECT_AND_APPROVE','Fixture score sheet',$thirdScores);
+check($corrected['status'] === 'APPROVED' && $corrected['result_id'] !== $thirdSubmission['result_id'],
+    'KO-17 recalculate and approve a pending knockout correction in a new revision');
+check($entries($byeFinal) === ['51'] && !$recording->read('3','3','4',$byeFinal)['score_entry_ready'],
+    'KO-18 seeded BYE reaches final while the other slot remains blocked');
+$approve($submit($byeSemi,'1','0'));
+check($entries($byeFinal) === ['51','52'] && $recording->read('3','3','4',$byeFinal)['score_entry_ready'],
+    'KO-19 BYE and approved winner complete the final');
+// Browser checks use this assigned final to verify score entry and the live bracket.
+echo "Knockout browser fixture: tournament=3 sport=4 final=$byeFinal\n";
 echo "PASS knockout approval integration\n";
