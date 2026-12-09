@@ -92,9 +92,7 @@ final class TournamentResultRepository
                 ? null
                 : $this->readLatestReviewFeedback($scope);
 
-            $unresolved = $this->hasUnresolvedDependencies(
-                $scope
-            );
+            $unresolved = (new MatchScoreDependencies($this->pdo))->blocked($scope, $context, $participants);
 
             $blockers = $this->scoreBlockers(
                 $context,
@@ -272,34 +270,13 @@ final class TournamentResultRepository
 
             $latest = $revisions[0] ?? null;
 
-            // ยังไม่รองรับ Match Advancement
-            // จึงไม่เขียนผลให้แมตช์ที่มี Dependency
-
-            $hasDependencies = $this->query(
-
-                "SELECT 1
-
-             FROM match_dependencies
-
-             WHERE tournament_id = ?
-               AND tournament_sport_id = ?
-
-               AND (
-                   source_match_id = ?
-                   OR target_match_id = ?
-               )
-
-             LIMIT 1 FOR UPDATE",
-
-                [$tid, $sid, $mid, $mid]
-
-            )->fetchColumn() !== false;
+            $unresolved = (new MatchScoreDependencies($this->pdo))->blocked($scope, $context, $participants, true);
 
             $blockers = $this->scoreBlockers(
                 $context,
                 $participants,
                 $revisions,
-                $hasDependencies
+                $unresolved
             );
 
             if ($blockers !== []) {
@@ -1029,71 +1006,6 @@ final class TournamentResultRepository
     // 5. Check Match Dependencies
     // ==========================================
 
-    private function hasUnresolvedDependencies(
-        array $scope
-    ): bool {
-
-        return $this->query(
-
-            "SELECT 1
-
-             FROM match_dependencies d
-
-             WHERE d.tournament_id = ?
-               AND d.tournament_sport_id = ?
-               AND d.target_match_id = ?
-
-               AND (
-
-                   NOT EXISTS (
-
-                       SELECT 1
-                       FROM match_participants p
-
-                       WHERE p.tournament_id =
-                             d.tournament_id
-
-                         AND p.tournament_sport_id =
-                             d.tournament_sport_id
-
-                         AND p.match_id =
-                             d.target_match_id
-
-                         AND p.slot_no = d.target_slot
-                   )
-
-                   OR
-
-                   NOT EXISTS (
-
-                       SELECT 1
-                       FROM match_results r
-
-                       WHERE r.tournament_id =
-                             d.tournament_id
-
-                         AND r.tournament_sport_id =
-                             d.tournament_sport_id
-
-                         AND r.match_id =
-                             d.source_match_id
-
-                         AND r.status = 'APPROVED'
-                   )
-               )
-
-             LIMIT 1",
-
-            $scope
-
-        )->fetchColumn() !== false;
-    }
-
-
-    // ==========================================
-    // 6. Score Entry Readiness
-    // ==========================================
-
     private function scoreBlockers(
         array $context,
         array $participants,
@@ -1119,7 +1031,8 @@ final class TournamentResultRepository
         if (
             $context['purpose'] !== 'COMPETITION'
             || $context['scoring_mode'] !== 'SCORE'
-            || $context['stage_format'] !== 'ROUND_ROBIN'
+            || !in_array($context['stage_format'], ['ROUND_ROBIN', 'KNOCKOUT'], true)
+            || ($context['stage_format'] === 'KNOCKOUT' && ($context['group_id'] !== null || (int) $context['allow_draw'] !== 0))
         ) {
             $blockers[] = 'UNSUPPORTED_SCORE_CONTEXT';
         }

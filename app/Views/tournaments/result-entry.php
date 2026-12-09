@@ -51,6 +51,10 @@ $shortMessages = [
     'แมตช์ยังไม่อยู่ในสถานะที่พร้อมบันทึกผล' => 'แมตช์ยังไม่พร้อมบันทึกผล',
     'โครงการอยู่ระหว่างจัดเตรียม สามารถดูตัวอย่างหน้าบันทึกผลได้เท่านั้น' => 'โครงการยังจัดเตรียมอยู่ · ดูอย่างเดียว',
 ];
+if ($context['stage_format'] === 'KNOCKOUT') {
+    $shortMessages['กำลังรอผลการแข่งขันจากแมตช์ก่อนหน้า'] =
+        'ยังยืนยันทีมที่ผ่านเข้ารอบจากผลอนุมัติต้นทางไม่ได้';
+}
 $messages = array_unique(array_map(
     static fn(string $message): string => $shortMessages[$message] ?? $message,
     $messages
@@ -343,23 +347,38 @@ $localDate = static function (
 // 5. Score Interface Readiness
 // ==========================================
 
-// MVP รองรับ SCORE แบบสองทีม
-
-$isTwoTeamScore =
-
-    $context['scoring_mode'] === 'SCORE'
-
+// การแสดงผลไม่ใช่การอนุญาตให้เขียนข้อมูล
+$isKnockoutScore = $context['scoring_mode'] === 'SCORE'
     && $context['purpose'] === 'COMPETITION'
+    && $context['stage_format'] === 'KNOCKOUT';
 
-    && $context['stage_format'] === 'ROUND_ROBIN'
+$participantSlots = array_map(
+    static fn(array $p): int => (int) $p['slot_no'],
+    $participants
+);
+$hasTwoTeamSlots = count($participants) === 2
+    && $participantSlots === [1, 2];
 
-    && count($participants) === 2
+$knockoutRuleReady = $isKnockoutScore
+    && array_key_exists('group_id', $context)
+    && $context['group_id'] === null
+    && in_array($context['allow_draw'] ?? null, [0, '0', false], true);
 
-    && array_map(
-        static fn(array $p): int =>
-        (int) $p['slot_no'],
-        $participants
-    ) === [1, 2];
+// Missing flag fails closed. The repository verifies the actual incoming outcomes.
+$knockoutDependenciesReady =
+    ($data['has_unresolved_dependencies'] ?? null) === false;
+
+$missingSlots = array_values(array_diff([1, 2], $participantSlots));
+$waitingForTeams = $knockoutRuleReady
+    && $missingSlots !== []
+    && count($participants) <= 2
+    && count(array_unique($participantSlots)) === count($participantSlots)
+    && array_diff($participantSlots, [1, 2]) === [];
+
+$isTwoTeamScore = $context['scoring_mode'] === 'SCORE'
+    && $context['purpose'] === 'COMPETITION'
+    && in_array($context['stage_format'], ['ROUND_ROBIN', 'KNOCKOUT'], true)
+    && $hasTwoTeamSlots;
 
 
 // ==========================================
@@ -403,6 +422,10 @@ if ($httpStatus === 422 && $formInput !== null) {
 $canEdit =
 
     $isTwoTeamScore
+
+    && (!$isKnockoutScore || (
+        $knockoutRuleReady && $knockoutDependenciesReady
+    ))
 
     && !$isDemo
 
@@ -1030,6 +1053,7 @@ $scoreInputClass = '
                     $scoringLabels[$context['scoring_mode']]
                         ?? $context['scoring_mode']
                 ) ?>
+                <?php if ($isKnockoutScore): ?> · แพ้คัดออก<?php endif; ?>
 
             </span>
 
@@ -1127,6 +1151,10 @@ $scoreInputClass = '
 
                             placeholder="–"
 
+                            <?php if ($isKnockoutScore): ?>
+                            aria-describedby="knockout-score-rule"
+                            <?php endif; ?>
+
                             aria-label="<?= e(
                                             'คะแนน ' . $teamName
                                         ) ?>"
@@ -1167,9 +1195,11 @@ $scoreInputClass = '
             <div class="space-y-3 p-4">
 
                 <p class="text-menu text-muted">
-
-                    แมตช์นี้ยังใช้ฟอร์มคะแนนสองทีมไม่ได้
-
+                    <?php if ($waitingForTeams): ?>
+                        รอทีมเข้ารอบ · <?= count($participants) ?>/2 ทีม
+                    <?php else: ?>
+                        แมตช์นี้ยังใช้ฟอร์มคะแนนสองทีมไม่ได้
+                    <?php endif; ?>
                 </p>
 
                 <?php foreach ($participants as $participant): ?>
@@ -1185,9 +1215,10 @@ $scoreInputClass = '
                                 border-b border-border pb-3">
 
                         <span class="min-w-0 text-menu">
-
+                            <?php if ($waitingForTeams): ?>
+                                <span class="text-caption text-muted">ตำแหน่ง <?= e((string) $participant['slot_no']) ?> · </span>
+                            <?php endif; ?>
                             <?= e($participant['team_name']) ?>
-
                         </span>
 
                         <span class="shrink-0 font-semibold">
@@ -1207,6 +1238,15 @@ $scoreInputClass = '
                     </div>
 
                 <?php endforeach; ?>
+
+                <?php if ($waitingForTeams): ?>
+                    <?php foreach ($missingSlots as $slot): ?>
+                        <div class="flex items-center gap-2 rounded-control bg-background px-3 py-2 text-menu text-muted" data-waiting-slot="<?= $slot ?>">
+                            <i class="fa-regular fa-clock shrink-0" aria-hidden="true"></i>
+                            <span>ตำแหน่ง <?= $slot ?> · รอทีมเข้ารอบ</span>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
 
             </div>
 
@@ -1232,7 +1272,16 @@ $scoreInputClass = '
                     </dd>
                 </div>
             </dl>
-            <?php if ($context['stage_format'] === 'KNOCKOUT'): ?>
+            <?php if ($isKnockoutScore): ?>
+                <p id="knockout-score-rule">
+                    รอบแพ้คัดออกต้องมีผู้ชนะ คะแนนทั้งสองทีมต้องไม่เท่ากัน
+                </p>
+                <?php if (!$knockoutRuleReady): ?>
+                    <p class="text-warning">กติกาหรือรูปแบบรอบยังไม่รองรับ Knockout SCORE แบบไม่แบ่งกลุ่มและไม่อนุญาตผลเสมอ</p>
+                <?php elseif ($hasTwoTeamSlots && !$knockoutDependenciesReady): ?>
+                    <p class="text-warning">ยังยืนยันทีมที่ผ่านเข้ารอบไม่ได้ จึงยังบันทึกคะแนนไม่ได้</p>
+                <?php endif; ?>
+            <?php elseif ($context['stage_format'] === 'KNOCKOUT'): ?>
                 <p>รอบแพ้คัดออกต้องมีผู้ชนะเพื่อเลื่อนรอบ</p>
             <?php endif; ?>
         </div>

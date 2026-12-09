@@ -19,14 +19,16 @@ final class ScoreCalculator
         mixed $scores
     ): array {
 
-        // 1. จำกัดขอบเขต MVP ตาม Competition Lifecycle
+        // 1. รองรับ SCORE / ROUND_ROBIN และ SCORE / KNOCKOUT
+
+        $format = $context['stage_format'] ?? null;
 
         if (
             ($context['purpose'] ?? null) !== 'COMPETITION'
 
             || ($context['scoring_mode'] ?? null) !== 'SCORE'
 
-            || ($context['stage_format'] ?? null) !== 'ROUND_ROBIN'
+            || !in_array($format, ['ROUND_ROBIN', 'KNOCKOUT'], true)
         ) {
 
             throw new DomainException(
@@ -42,6 +44,27 @@ final class ScoreCalculator
         $allowDraw = $this->ruleFlag(
             $context['allow_draw'] ?? null
         );
+
+        // Knockout ต้องมีผู้ชนะและไม่แบ่งกลุ่ม
+        if ($format === 'KNOCKOUT') {
+
+            if (!array_key_exists('group_id', $context)
+                || $context['group_id'] !== null) {
+
+                throw new DomainException(
+                    'ยังไม่รองรับ Knockout แบบแบ่งกลุ่ม',
+                    409
+                );
+            }
+
+            if ($allowDraw) {
+
+                throw new DomainException(
+                    'กติกา Knockout ต้องไม่อนุญาตผลเสมอ',
+                    409
+                );
+            }
+        }
 
 
         // 2. ใช้ Participant ID และตำแหน่งจากฐานข้อมูลเท่านั้น
