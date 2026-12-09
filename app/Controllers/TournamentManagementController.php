@@ -143,6 +143,18 @@ final class TournamentManagementController
             // 5. เก็บข้อมูลที่ผู้ใช้กรอก
             // ==================================
 
+            if (\post_string('action') === 'delete_tournament') {
+                $data['form'] = [];
+                $data['can_edit'] = false;
+                $this->management->deleteForCurrentUser($id, $_POST);
+
+                $_SESSION['tournament_list_notice'] = 'ลบทัวร์นาเมนท์เรียบร้อยแล้ว';
+                $data['http_status'] = 303;
+                $data['redirect'] = 'tournaments.php';
+
+                return $data;
+            }
+
             $data['form'] =
                 $this->extractForm($_POST);
 

@@ -76,6 +76,10 @@ final class PermissionRepository
                 ON staff.user_id = u.user_id
                AND staff.scope = u.scope
 
+             JOIN tournaments AS t
+                ON t.tournament_id = staff.tournament_id
+               AND t.deleted_at IS NULL
+
              JOIN role_permissions AS rp
                 ON rp.role_code = staff.role_code
                AND rp.scope = staff.scope
@@ -121,6 +125,10 @@ final class PermissionRepository
              JOIN tournament_staff AS staff
                 ON staff.user_id = u.user_id
                AND staff.scope = u.scope
+
+             JOIN tournaments AS t
+                ON t.tournament_id = staff.tournament_id
+               AND t.deleted_at IS NULL
 
              JOIN role_permissions AS rp
                 ON rp.role_code = staff.role_code

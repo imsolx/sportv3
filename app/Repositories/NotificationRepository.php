@@ -43,7 +43,7 @@ final class NotificationRepository
                     t.name AS tournament_name
              FROM notifications n
              JOIN tournaments t ON t.tournament_id = n.tournament_id
-             WHERE n.recipient_user_id = ?
+             WHERE n.recipient_user_id = ? AND t.deleted_at IS NULL
              ORDER BY n.created_at DESC, n.notification_id DESC
              LIMIT 10"
         );
@@ -55,7 +55,9 @@ final class NotificationRepository
     public function unreadCount(string $userId): int
     {
         $statement = $this->pdo->prepare(
-            'SELECT COUNT(*) FROM notifications WHERE recipient_user_id = ? AND read_at IS NULL'
+            'SELECT COUNT(*) FROM notifications n
+             JOIN tournaments t ON t.tournament_id = n.tournament_id
+             WHERE n.recipient_user_id = ? AND n.read_at IS NULL AND t.deleted_at IS NULL'
         );
         $statement->execute([$userId]);
 

@@ -83,7 +83,10 @@ final class StaffInvitationService
             throw new DomainException('ไม่พบโครงการ', 404);
         }
         $suffix = $lock ? ' FOR UPDATE' : '';
-        $t = $this->query('SELECT tournament_id, name, status FROM tournaments WHERE tournament_id = ?' . $suffix, [$tid])->fetch();
+        $t = $this->query(
+            'SELECT tournament_id, name, status FROM tournaments WHERE tournament_id = ? AND deleted_at IS NULL' . $suffix,
+            [$tid]
+        )->fetch();
         if (!$t) throw new DomainException('ไม่พบโครงการ', 404);
         $allowed = $this->query(
             "SELECT s.staff_id FROM tournament_staff s

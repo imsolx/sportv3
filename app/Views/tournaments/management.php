@@ -90,6 +90,11 @@ $isEditing =
         || in_array($httpStatus, [413, 422], true)
     );
 
+$canDelete = $hasTournament
+    && $tournament['role_code'] === 'OPERATION_ADMIN'
+    && !$isEditing
+    && $httpStatus === 200;
+
 
 // ==========================================
 // 2. ฟังก์ชันช่วยแสดงข้อมูล
@@ -1061,6 +1066,31 @@ $canAccessStatusManagement =
 <?php endif; ?>
 
 </section>
+
+<?php if ($canDelete): ?>
+    <section class="rounded-card border border-danger/20 bg-surface p-4">
+        <form method="post" action="<?= e($managementUrl) ?>"
+              class="flex flex-wrap items-center justify-between gap-3"
+              data-confirm-title="ยืนยันการลบทัวร์นาเมนท์"
+              data-confirm-message="ลบ <?= e((string) $tournament['name']) ?> ออกจากรายการและปิดการเข้าถึงหรือไม่"
+              data-confirm-detail="ระบบจะเก็บผลการแข่งขันและประวัติไว้ในฐานข้อมูล"
+              data-confirm-label="ยืนยันการลบ"
+              data-confirm-tone="danger">
+            <input type="hidden" name="action" value="delete_tournament">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="general_revision" value="<?= e((string) $tournament['general_revision']) ?>">
+            <input type="hidden" name="status_revision" value="<?= e((string) $tournament['status_revision']) ?>">
+            <p class="text-menu text-muted">นำทัวร์นาเมนท์ออกจากรายการและปิดการเข้าถึง</p>
+            <button type="submit"
+                    class="inline-flex min-h-control items-center justify-center rounded-control border border-danger/20 bg-danger-soft px-4 py-2 text-menu font-medium text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-danger">
+                ลบทัวร์นาเมนท์
+            </button>
+        </form>
+    </section>
+
+    <?php require BASE_PATH . '/app/Views/components/confirm-dialog.php'; ?>
+    <script src="assets/js/dialog.js?v=<?= (int) filemtime(BASE_PATH . '/public/assets/js/dialog.js') ?>" defer></script>
+<?php endif; ?>
 
 
 <!-- ====================================

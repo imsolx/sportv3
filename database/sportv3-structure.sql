@@ -1958,6 +1958,7 @@ CREATE TABLE `tournaments` (
   `general_revision` bigint(20) unsigned NOT NULL DEFAULT 1,
   `branding_revision` bigint(20) unsigned NOT NULL DEFAULT 1,
   `status_revision` bigint(20) unsigned NOT NULL DEFAULT 1,
+  `deleted_at` datetime(6) DEFAULT NULL,
   `owner_user_id` bigint(20) unsigned NOT NULL,
   `scope` enum('SYSTEM','TOURNAMENT') NOT NULL DEFAULT 'TOURNAMENT',
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),

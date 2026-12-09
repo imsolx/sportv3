@@ -251,6 +251,55 @@ final class TournamentManagementRepository
     }
 
 
+    public function deleteTournament(
+        string $tournamentId,
+        string $userId,
+        string $generalRevision,
+        string $statusRevision
+    ): void {
+        $this->pdo->beginTransaction();
+
+        try {
+            $current = $this->findEditableForUpdate($tournamentId, $userId);
+            if ($current === null || $current['role_code'] !== 'OPERATION_ADMIN') {
+                throw new DomainException('คุณไม่มีสิทธิ์ลบทัวร์นาเมนท์นี้', 403);
+            }
+
+            if ((string) $current['general_revision'] !== $generalRevision
+                || (string) $current['status_revision'] !== $statusRevision) {
+                throw new DomainException('ข้อมูลทัวร์นาเมนท์เปลี่ยนแปลงแล้ว กรุณาโหลดหน้าใหม่ก่อนลบ', 409);
+            }
+
+            $deletedAt = (string) $this->pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+            $statement = $this->pdo->prepare(
+                "UPDATE tournaments
+                 SET deleted_at = :deleted_at,
+                     status = 'ARCHIVED',
+                     general_revision = general_revision + 1,
+                     status_revision = status_revision + 1
+                 WHERE tournament_id = :tournament_id AND deleted_at IS NULL"
+            );
+            $statement->execute(['deleted_at' => $deletedAt, 'tournament_id' => $tournamentId]);
+            if ($statement->rowCount() !== 1) {
+                throw new RuntimeException('Unable to mark tournament as deleted.');
+            }
+
+            $this->writeAuditLog(
+                $tournamentId,
+                $userId,
+                ['name' => $current['name'], 'status' => $current['status'], 'deleted_at' => null],
+                ['name' => $current['name'], 'status' => 'ARCHIVED', 'deleted_at' => $deletedAt],
+                'tournament.deleted'
+            );
+            $this->pdo->commit();
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
     // ==========================================
     // 7. ตรวจสอบสิทธิ์พร้อมล็อกข้อมูล
     // ==========================================
@@ -273,7 +322,9 @@ final class TournamentManagementRepository
                 t.starts_on,
                 t.ends_on,
                 t.status,
-                t.general_revision
+                t.general_revision,
+                t.status_revision,
+                staff.role_code
 
              FROM tournaments AS t
 
@@ -289,6 +340,7 @@ final class TournamentManagementRepository
                AND rp.scope = staff.scope
 
              WHERE t.tournament_id = :tournament_id
+               AND t.deleted_at IS NULL
 
                AND u.user_id = :user_id
 
@@ -332,7 +384,8 @@ final class TournamentManagementRepository
         string $tournamentId,
         string $userId,
         array $before,
-        array $after
+        array $after,
+        string $action = 'tournament.general.updated'
     ): void {
 
         $jsonOptions =
@@ -382,7 +435,7 @@ final class TournamentManagementRepository
 
             'tournament_id' => $tournamentId,
 
-            'action_code' => 'tournament.general.updated',
+            'action_code' => $action,
 
             'entity_table' => 'tournaments',
 

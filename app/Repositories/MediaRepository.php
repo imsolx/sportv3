@@ -216,6 +216,7 @@ final class MediaRepository
              JOIN media_assets AS m
                 ON m.asset_id = t.{$assetColumn}
              WHERE t.tournament_id = :tournament_id
+               AND t.deleted_at IS NULL
                AND u.user_id = :user_id
                AND u.status = 'ACTIVE'
                AND u.scope = 'TOURNAMENT'

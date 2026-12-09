@@ -44,6 +44,24 @@ final class TournamentManagementService
         );
     }
 
+    public function deleteForCurrentUser(string $tournamentId, array $input): void
+    {
+        $user = $this->requireTournamentUser();
+        $userId = (string) $user['user_id'];
+        $tournament = $this->getAuthorizedTournament($tournamentId, $userId);
+
+        if ($tournament['role_code'] !== 'OPERATION_ADMIN') {
+            throw new DomainException('คุณไม่มีสิทธิ์ลบทัวร์นาเมนท์นี้', 403);
+        }
+
+        $this->management->deleteTournament(
+            (string) $tournament['tournament_id'],
+            $userId,
+            $this->validateRevision($input['general_revision'] ?? null),
+            $this->validateRevision($input['status_revision'] ?? null)
+        );
+    }
+
 
     // ==========================================
     // 2. แก้ไขข้อมูลทั่วไปของทัวร์นาเมนท์

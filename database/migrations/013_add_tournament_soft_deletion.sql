@@ -1,0 +1,2 @@
+ALTER TABLE tournaments
+    ADD COLUMN IF NOT EXISTS deleted_at DATETIME(6) NULL;

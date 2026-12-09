@@ -148,6 +148,12 @@ $filteredCount = count($filteredTournaments);
      4. Error State
 =========================================== -->
 
+<?php if (($data['notice'] ?? '') !== '' && $error === ''): ?>
+    <p role="status" class="mt-6 rounded-control border border-success/20 bg-success-soft p-3 text-menu text-success">
+        <?= e($data['notice']) ?>
+    </p>
+<?php endif; ?>
+
 <?php if ($error !== ''): ?>
 
     <div

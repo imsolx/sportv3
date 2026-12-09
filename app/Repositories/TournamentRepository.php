@@ -67,6 +67,7 @@ final class TournamentRepository
                AND u.status = 'ACTIVE'
                AND u.scope = 'TOURNAMENT'
                AND staff.status = 'ACTIVE'
+               AND t.deleted_at IS NULL
 
              ORDER BY
                 t.created_at DESC,
@@ -139,6 +140,7 @@ final class TournamentRepository
                AND u.status = 'ACTIVE'
                AND u.scope = 'TOURNAMENT'
                AND staff.status = 'ACTIVE'
+               AND t.deleted_at IS NULL
 
              LIMIT 1"
         );

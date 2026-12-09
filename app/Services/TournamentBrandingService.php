@@ -42,6 +42,11 @@ final class TournamentBrandingService
             ->getForCurrentUser($tournamentId);
     }
 
+    public function deleteForCurrentUser(string $tournamentId, array $input): void
+    {
+        $this->management->deleteForCurrentUser($tournamentId, $input);
+    }
+
 
     // ==========================================
     // 2. แก้ไขภาพลักษณ์ทัวร์นาเมนท์

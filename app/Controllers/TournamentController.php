@@ -33,6 +33,7 @@ final class TournamentController
             'tournaments' => [],
             'can_create_tournament' => false,
             'error' => '',
+            'notice' => '',
             'requires_login' => false,
         ];
 
@@ -54,6 +55,9 @@ final class TournamentController
             $data['can_create_tournament'] =
                 $this->tournaments
                 ->canCreateForCurrentUser();
+
+            $data['notice'] = (string) ($_SESSION['tournament_list_notice'] ?? '');
+            unset($_SESSION['tournament_list_notice']);
         } catch (DomainException $exception) {
 
             // ป้องกันการแสดงข้อมูลและปุ่ม
