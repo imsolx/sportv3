@@ -203,47 +203,12 @@ final class TournamentPrWriteRepository
                 $fields
             ): bool {
 
-                // ตรวจสิทธิ์ซ้ำก่อนแก้ไข
-
-                $this->lockEditableContext(
+                $before = $this->lockDraftForUpdate(
                     $tournamentId,
-                    $userId
+                    $postId,
+                    $userId,
+                    $expectedUpdatedAt
                 );
-
-
-                // อ่านและล็อกข่าวเฉพาะโครงการนี้
-
-                $before = $this->requirePostForUpdate(
-                    $tournamentId,
-                    $postId
-                );
-
-
-                // Phase นี้แก้ไขได้เฉพาะ DRAFT
-
-                if ($before['status'] !== 'DRAFT') {
-
-                    throw new DomainException(
-                        'สามารถแก้ไขได้เฉพาะข่าวฉบับร่าง',
-                        409
-                    );
-                }
-
-
-                // ป้องกันการบันทึกจากฟอร์มเก่า
-
-                if (
-                    (string) $before['updated_at']
-                    !== $expectedUpdatedAt
-                ) {
-
-                    throw new DomainException(
-                        'ข่าวสารนี้ถูกแก้ไขแล้ว '
-                            . 'กรุณาโหลดข้อมูลล่าสุด',
-                        409
-                    );
-                }
-
 
                 // ไม่บันทึกซ้ำหากข้อมูลไม่เปลี่ยน
 
@@ -375,6 +340,33 @@ final class TournamentPrWriteRepository
     // ==========================================
     // 3. Authorization และ Context Lock
     // ==========================================
+
+    /**
+     * Verify access and lock the current draft within the caller's transaction.
+     */
+    public function lockDraftForUpdate(
+        string $tournamentId,
+        string $postId,
+        string $userId,
+        string $expectedUpdatedAt
+    ): array {
+        if (!$this->pdo->inTransaction()) {
+            throw new RuntimeException('Draft locking requires an active transaction.');
+        }
+
+        $this->lockEditableContext($tournamentId, $userId);
+        $draft = $this->requirePostForUpdate($tournamentId, $postId);
+
+        if ($draft['status'] !== 'DRAFT') {
+            throw new DomainException('สามารถแก้ไขได้เฉพาะข่าวฉบับร่าง', 409);
+        }
+
+        if ((string) $draft['updated_at'] !== $expectedUpdatedAt) {
+            throw new DomainException('ข่าวสารนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด', 409);
+        }
+
+        return $draft;
+    }
 
     private function lockEditableContext(
         string $tournamentId,
