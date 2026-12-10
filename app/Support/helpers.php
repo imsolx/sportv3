@@ -48,6 +48,13 @@ function post_string(string $key): string
     return is_string($value) ? $value : '';
 }
 
+function valid_unsigned_bigint_id(mixed $id): bool
+{
+    return is_string($id)
+        && preg_match('/\A[1-9][0-9]{0,19}\z/', $id) === 1
+        && (strlen($id) < 20 || strcmp($id, '18446744073709551615') <= 0);
+}
+
 function post_body_too_large(): bool
 {
     $contentLength = (string) ($_SERVER['CONTENT_LENGTH'] ?? '');

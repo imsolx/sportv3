@@ -2324,7 +2324,7 @@ DELIMITER ;
 /*!50001 SET collation_connection      = utf8mb4_unicode_ci */;
 /*!50001 CREATE ALGORITHM=UNDEFINED */
 /*!50013 DEFINER=`root`@`localhost` SQL SECURITY INVOKER */
-/*!50001 VIEW `v_public_pr_posts` AS select `p`.`post_id` AS `post_id`,`p`.`tournament_id` AS `tournament_id`,`p`.`slug` AS `slug`,`p`.`post_type` AS `post_type`,`p`.`title` AS `title`,`p`.`excerpt` AS `excerpt`,`p`.`body` AS `body`,`p`.`publish_at` AS `publish_at`,`p`.`pinned` AS `pinned` from (`pr_posts` `p` join `tournaments` `t` on(`t`.`tournament_id` = `p`.`tournament_id`)) where `p`.`status` = 'PUBLISHED' and `p`.`publish_at` <= utc_timestamp(6) and `t`.`status` in ('PUBLISHED','ONGOING','COMPLETED') */;
+/*!50001 VIEW `v_public_pr_posts` AS select `p`.`post_id` AS `post_id`,`p`.`tournament_id` AS `tournament_id`,`p`.`slug` AS `slug`,`p`.`post_type` AS `post_type`,`p`.`title` AS `title`,`p`.`excerpt` AS `excerpt`,`p`.`body` AS `body`,`p`.`publish_at` AS `publish_at`,`p`.`pinned` AS `pinned` from (`pr_posts` `p` join `tournaments` `t` on(`t`.`tournament_id` = `p`.`tournament_id`)) where `p`.`status` in ('PUBLISHED','SCHEDULED') and `p`.`publish_at` is not null and `p`.`publish_at` <= utc_timestamp(6) and `t`.`deleted_at` is null and `t`.`status` in ('PUBLISHED','ONGOING','COMPLETED') */;
 /*!50001 SET character_set_client      = @saved_cs_client */;
 /*!50001 SET character_set_results     = @saved_cs_results */;
 /*!50001 SET collation_connection      = @saved_col_connection */;

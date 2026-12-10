@@ -28,6 +28,16 @@ final class TournamentPrRepository
         'ARCHIVED',
     ];
 
+    private const EFFECTIVE_STATUS_SQL = "
+    CASE
+        WHEN p.status = 'SCHEDULED'
+             AND p.publish_at IS NOT NULL
+             AND p.publish_at <= UTC_TIMESTAMP(6)
+        THEN 'PUBLISHED'
+        ELSE p.status
+    END
+";
+
     public function __construct(private PDO $pdo) {}
 
     // ==========================================
@@ -103,30 +113,33 @@ final class TournamentPrRepository
 
         $this->assertId($tournamentId);
 
+        $effectiveStatus = self::EFFECTIVE_STATUS_SQL;
+
         $statement = $this->pdo->prepare(
+
             "SELECT
 
                 COUNT(*) AS total,
 
                 COALESCE(
-                    SUM(status = 'DRAFT'), 0
+                    SUM(({$effectiveStatus}) = 'DRAFT'), 0
                 ) AS draft,
 
                 COALESCE(
-                    SUM(status = 'SCHEDULED'), 0
+                    SUM(({$effectiveStatus}) = 'SCHEDULED'), 0
                 ) AS scheduled,
 
                 COALESCE(
-                    SUM(status = 'PUBLISHED'), 0
+                    SUM(({$effectiveStatus}) = 'PUBLISHED'), 0
                 ) AS published,
 
                 COALESCE(
-                    SUM(status = 'ARCHIVED'), 0
+                    SUM(({$effectiveStatus}) = 'ARCHIVED'), 0
                 ) AS archived
 
-             FROM pr_posts
+             FROM pr_posts AS p
 
-             WHERE tournament_id = :tournament_id"
+             WHERE p.tournament_id = :tournament_id"
         );
 
         $statement->execute([
@@ -174,7 +187,8 @@ final class TournamentPrRepository
                 p.post_type,
                 p.title,
                 p.excerpt,
-                p.status,
+                p.status AS stored_status,
+                " . self::EFFECTIVE_STATUS_SQL . " AS status,
                 p.publish_at,
                 p.pinned,
                 p.created_at,
@@ -310,7 +324,8 @@ final class TournamentPrRepository
                 p.title,
                 p.excerpt,
                 p.body,
-                p.status,
+                p.status AS stored_status,
+                " . self::EFFECTIVE_STATUS_SQL . " AS status,
                 p.publish_at,
                 p.pinned,
                 p.created_at,
@@ -434,7 +449,9 @@ final class TournamentPrRepository
                 );
             }
 
-            $conditions[] = 'p.status = :post_status';
+            $conditions[] =
+                '(' . self::EFFECTIVE_STATUS_SQL . ') = :post_status';
+
             $params['post_status'] = $status;
         }
 

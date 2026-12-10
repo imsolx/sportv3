@@ -9,6 +9,7 @@ use DomainException;
 use RuntimeException;
 use Throwable;
 
+
 /**
  * หน้าที่: บันทึกข้อมูลข่าวประชาสัมพันธ์
  *
@@ -334,6 +335,458 @@ final class TournamentPrWriteRepository
                 return true;
             }
         );
+    }
+
+
+
+    // ==========================================
+    // 2.1 Publication & Scheduled Management
+    // ==========================================
+
+    public function changePublication(
+        string $tournamentId,
+        string $userId,
+        string $postId,
+        string $expectedUpdatedAt,
+        string $action,
+        ?string $scheduledAtUtc = null
+    ): array {
+
+        $this->assertId($tournamentId);
+        $this->assertId($userId);
+        $this->assertId($postId);
+
+        $allowedActions = [
+            'publish',
+            'schedule',
+            'unpublish',
+            'cancel_schedule',
+            'archive',
+            'restore',
+            'pin',
+            'unpin',
+        ];
+
+        if (!in_array($action, $allowedActions, true)) {
+            throw new DomainException(
+                'คำสั่งเผยแพร่ข่าวไม่ถูกต้อง',
+                422
+            );
+        }
+
+        if ($action === 'schedule') {
+
+            $scheduledAtUtc = $this->validateScheduledUtc(
+                $scheduledAtUtc
+            );
+        } elseif ($scheduledAtUtc !== null) {
+
+            throw new DomainException(
+                'คำสั่งนี้ไม่รองรับการตั้งเวลา',
+                422
+            );
+        }
+
+        return $this->transaction(
+
+            function () use (
+                $tournamentId,
+                $userId,
+                $postId,
+                $expectedUpdatedAt,
+                $action,
+                $scheduledAtUtc
+            ): array {
+
+                // 1. ตรวจ Permission และล็อกข้อมูล
+
+                $context = $this->lockEditableContext(
+                    $tournamentId,
+                    $userId
+                );
+
+                $before = $this->requirePostForUpdate(
+                    $tournamentId,
+                    $postId
+                );
+
+                if (
+                    (string) $before['updated_at']
+                    !== $expectedUpdatedAt
+                ) {
+                    throw new DomainException(
+                        'ข่าวสารนี้ถูกแก้ไขแล้ว '
+                            . 'กรุณาโหลดข้อมูลล่าสุด',
+                        409
+                    );
+                }
+
+
+                // 2. อ่านเวลาปัจจุบันจากฐานข้อมูล
+
+                $now = $this->pdo
+                    ->query('SELECT UTC_TIMESTAMP(6)')
+                    ->fetchColumn();
+
+                if (!is_string($now)) {
+                    throw new RuntimeException(
+                        'Unable to retrieve database time.'
+                    );
+                }
+
+
+                // 3. คำนวณ Effective Status
+
+                $storedStatus = (string) $before['status'];
+
+                $effectiveStatus = $storedStatus;
+
+                $publishAt = $before['publish_at'];
+
+                $pinned = (int) $before['pinned'];
+
+                if (
+                    $storedStatus === 'SCHEDULED'
+                    && $publishAt !== null
+                    && strcmp((string) $publishAt, $now) <= 0
+                ) {
+
+                    $effectiveStatus = 'PUBLISHED';
+                }
+
+                $status = $effectiveStatus;
+
+
+                // 4. ตรวจ State Transition
+
+                $allowedStatuses = match ($action) {
+
+                    'publish', 'schedule' => [
+                        'DRAFT',
+                        'SCHEDULED',
+                    ],
+
+                    'unpublish' => [
+                        'PUBLISHED',
+                    ],
+
+                    'cancel_schedule' => [
+                        'SCHEDULED',
+                    ],
+
+                    'archive' => [
+                        'DRAFT',
+                        'SCHEDULED',
+                        'PUBLISHED',
+                    ],
+
+                    'restore' => [
+                        'ARCHIVED',
+                    ],
+
+                    'pin', 'unpin' => [
+                        'PUBLISHED',
+                    ],
+                };
+
+                if (!in_array(
+                    $effectiveStatus,
+                    $allowedStatuses,
+                    true
+                )) {
+
+                    throw new DomainException(
+                        'สถานะข่าวมีการเปลี่ยนแปลง '
+                            . 'กรุณาโหลดข้อมูลล่าสุด',
+                        409
+                    );
+                }
+
+
+                // 5. ตรวจ Tournament Publication Policy
+
+                if (
+                    in_array(
+                        $action,
+                        ['publish', 'schedule', 'pin'],
+                        true
+                    )
+
+                    && !in_array(
+                        $context['status'],
+                        [
+                            'PUBLISHED',
+                            'ONGOING',
+                            'COMPLETED',
+                        ],
+                        true
+                    )
+                ) {
+
+                    throw new DomainException(
+                        'โครงการยังไม่อยู่ในสถานะ'
+                            . 'ที่อนุญาตให้เผยแพร่ข่าว',
+                        409
+                    );
+                }
+
+
+                // 6. กำหนดสถานะใหม่ตาม Action
+
+                switch ($action) {
+
+                    case 'publish':
+
+                        $status = 'PUBLISHED';
+                        $publishAt = $now;
+                        $pinned = 0;
+
+                        break;
+
+
+                    case 'schedule':
+
+                        // ตรวจเวลาซ้ำหลังได้รับ Lock
+
+                        if (
+                            $scheduledAtUtc === null
+
+                            || strcmp(
+                                $scheduledAtUtc,
+                                $now
+                            ) <= 0
+                        ) {
+
+                            throw new DomainException(
+                                'เวลาเผยแพร่ต้องเป็นเวลาในอนาคต',
+                                422
+                            );
+                        }
+
+                        $status = 'SCHEDULED';
+                        $publishAt = $scheduledAtUtc;
+                        $pinned = 0;
+
+                        break;
+
+
+                    case 'unpublish':
+
+                    case 'cancel_schedule':
+
+                    case 'restore':
+
+                        $status = 'DRAFT';
+                        $publishAt = null;
+                        $pinned = 0;
+
+                        break;
+
+
+                    case 'archive':
+
+                        $status = 'ARCHIVED';
+
+                        if ($effectiveStatus !== 'PUBLISHED') {
+                            $publishAt = null;
+                        }
+
+                        $pinned = 0;
+
+                        break;
+
+
+                    case 'pin':
+
+                        $pinned = 1;
+
+                        break;
+
+
+                    case 'unpin':
+
+                        $pinned = 0;
+
+                        break;
+                }
+
+
+                // 7. ตรวจ No-op Mutation
+
+                if (
+                    $status === $effectiveStatus
+
+                    && $publishAt === $before['publish_at']
+
+                    && $pinned === (int) $before['pinned']
+                ) {
+
+                    return [
+                        'changed' => false,
+                        'post_id' => $postId,
+                        'status' => $effectiveStatus,
+                        'publish_at' => $publishAt,
+                        'pinned' => $pinned,
+                        'updated_at' => $expectedUpdatedAt,
+                    ];
+                }
+
+
+                // 8. บันทึกสถานะใหม่
+
+                $statement = $this->pdo->prepare(
+
+                    "UPDATE pr_posts
+
+                     SET status = :status,
+
+                         publish_at = :publish_at,
+
+                         pinned = :pinned,
+
+                         updated_at = GREATEST(
+                             UTC_TIMESTAMP(6),
+                             DATE_ADD(
+                                 updated_at,
+                                 INTERVAL 1 MICROSECOND
+                             )
+                         )
+
+                     WHERE tournament_id = :tournament_id
+
+                       AND post_id = :post_id
+
+                       AND status = :previous_status
+
+                       AND updated_at = :expected_updated_at"
+                );
+
+                $statement->execute([
+
+                    'status' => $status,
+
+                    'publish_at' => $publishAt,
+
+                    'pinned' => $pinned,
+
+                    'tournament_id' => $tournamentId,
+
+                    'post_id' => $postId,
+
+                    // ใช้สถานะจริงในฐานข้อมูล
+                    // ไม่ใช้ Effective Status ใน WHERE
+
+                    'previous_status' => $storedStatus,
+
+                    'expected_updated_at' =>
+                    $expectedUpdatedAt,
+
+                ]);
+
+                if ($statement->rowCount() !== 1) {
+
+                    throw new DomainException(
+                        'ข้อมูลข่าวมีการเปลี่ยนแปลง '
+                            . 'กรุณาโหลดข้อมูลล่าสุด',
+                        409
+                    );
+                }
+
+
+                // 9. อ่านผลลัพธ์และบันทึก Audit
+
+                $after = $this->requirePostForUpdate(
+                    $tournamentId,
+                    $postId
+                );
+
+                $this->writeAuditLog(
+
+                    $tournamentId,
+
+                    $userId,
+
+                    $postId,
+
+                    'tournament.pr.post.' . $action,
+
+                    $before,
+
+                    $after
+                );
+
+                return [
+
+                    'changed' => true,
+
+                    'post_id' => $postId,
+
+                    'status' => (string) $after['status'],
+
+                    'publish_at' => $after['publish_at'],
+
+                    'pinned' => (int) $after['pinned'],
+
+                    'updated_at' =>
+                    (string) $after['updated_at'],
+
+                ];
+            }
+        );
+    }
+
+
+    // ==========================================
+    // 2.2 Scheduled UTC Validation
+    // ==========================================
+
+    private function validateScheduledUtc(
+        ?string $value
+    ): string {
+
+        if (
+            $value === null
+
+            || preg_match(
+                '/\A[0-9]{4}-[0-9]{2}-[0-9]{2}'
+                    . ' [0-9]{2}:[0-9]{2}:[0-9]{2}'
+                    . '\.[0-9]{6}\z/',
+                $value
+            ) !== 1
+        ) {
+
+            throw new DomainException(
+                'วันเวลาเผยแพร่ไม่ถูกต้อง',
+                422
+            );
+        }
+
+        $format = 'Y-m-d H:i:s.u';
+
+        $date = \DateTimeImmutable::createFromFormat(
+            '!' . $format,
+            $value,
+            new \DateTimeZone('UTC')
+        );
+
+        if (
+            $date === false
+
+            || $date->format($format) !== $value
+
+            || strcmp(
+                $value,
+                '1000-01-01 00:00:00.000000'
+            ) < 0
+        ) {
+
+            throw new DomainException(
+                'วันเวลาเผยแพร่ไม่ถูกต้อง',
+                422
+            );
+        }
+
+        return $value;
     }
 
 

@@ -304,6 +304,16 @@ try {
             );
         }
 
+        // JavaScript สำหรับจัดการการเผยแพร่ข่าว
+
+        $dashboardPageScripts = array_merge(
+            $dashboardPageScripts ?? [],
+            [
+                'assets/js/dialog.js',
+                'assets/js/tournament-news.js',
+            ]
+        );
+
         $layout = 'dashboard.php';
     }
 

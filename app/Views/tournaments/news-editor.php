@@ -5,11 +5,18 @@ declare(strict_types=1);
 /**
  * หน้าที่: แสดงฟอร์มสร้างและแก้ไขข่าวฉบับร่าง
  * รับข้อมูลที่ผ่านการตรวจสอบจาก Endpoint
+ *
+ * @var array $data
  */
 
 if (!defined('BASE_PATH')) {
     http_response_code(404);
     exit;
+}
+
+$data = $data ?? [];
+if ($data === []) {
+    return;
 }
 
 $isEdit = $data['editor_mode'] === 'edit';
@@ -43,7 +50,7 @@ $typeLabels = [
 $inputClass = '
     w-full rounded-control
     border border-border bg-surface
-    px-3 py-3 text-body
+    px-3 py-3 text-(length:--text-body)
     text-foreground
     focus-visible:outline-2
     focus-visible:outline-primary
@@ -78,7 +85,7 @@ $inputClass = '
 
         </h1>
 
-        <p class="text-body text-muted">
+        <p class="text-(length:--text-body) text-muted">
 
             จัดเตรียมเนื้อหาก่อนเผยแพร่
 
@@ -94,7 +101,7 @@ $inputClass = '
         <div
             role="alert"
             class="rounded-control border border-danger
-                   bg-danger-soft p-4 text-body text-danger">
+                   bg-danger-soft p-4 text-(length:--text-body) text-danger">
 
             <?= e($error) ?>
 
@@ -118,6 +125,7 @@ $inputClass = '
     <!-- News Editor -->
 
     <form
+        id="news-content-form"
         method="post"
         action="<?= e($editorUrl) ?>"
         class="space-y-5">
@@ -318,7 +326,7 @@ $inputClass = '
                     class="inline-flex min-h-control
                            items-center gap-2
                            rounded-control bg-primary
-                           px-5 text-body font-medium
+                           px-5 text-(length:--text-body) font-medium
                            text-white hover:bg-primary-hover
                            disabled:cursor-not-allowed
                            disabled:opacity-50">
@@ -337,5 +345,7 @@ $inputClass = '
         </footer>
 
     </form>
+
+    <?php require __DIR__ . '/news-media.php'; ?>
 
 </div>

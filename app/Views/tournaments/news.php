@@ -537,6 +537,14 @@ $formatDate = static function (
                             <th scope="col" class="px-4 py-3">
                                 แก้ไขล่าสุด
                             </th>
+
+                            <th
+                                scope="col"
+                                class="w-16 px-4 py-3 text-center">
+
+                                <span class="sr-only">จัดการข่าว</span>
+
+                            </th>
                         </tr>
 
                     </thead>
@@ -653,6 +661,22 @@ $formatDate = static function (
 
                                     </span>
 
+                                    <?php if (
+                                        $status === 'SCHEDULED'
+                                        && !empty($post['publish_at'])
+                                    ): ?>
+
+                                        <p class="mt-1 whitespace-nowrap
+                                                  text-caption text-muted">
+
+                                            <?= e($formatDate(
+                                                $post['publish_at']
+                                            )) ?>
+
+                                        </p>
+
+                                    <?php endif; ?>
+
                                 </td>
 
                                 <td
@@ -663,6 +687,12 @@ $formatDate = static function (
                                     <?= e($formatDate(
                                         $post['updated_at']
                                     )) ?>
+
+                                </td>
+
+                                <td class="px-4 py-3 text-center">
+
+                                    <?php require __DIR__ . '/news-actions.php'; ?>
 
                                 </td>
 
@@ -758,5 +788,15 @@ $formatDate = static function (
         <?php endif; ?>
 
     </section>
+
+    <?php if ($canEditNews && $posts !== []): ?>
+
+        <?php require BASE_PATH
+            . '/app/Views/components/confirm-dialog.php'; ?>
+
+        <?php require __DIR__
+            . '/news-schedule-dialog.php'; ?>
+
+    <?php endif; ?>
 
 </div>

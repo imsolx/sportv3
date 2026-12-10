@@ -514,6 +514,49 @@ try {
     $data['can_submit'] = $canSubmit;
 
 
+    // ==========================================
+    // News Media Context
+    // ==========================================
+
+    $data['can_manage_media'] = $isEdit
+        && $canSubmit
+        && $method === 'GET'
+        && $error === '';
+
+    $data['media_notice'] = '';
+
+
+    // อ่าน Flash Message หลังจัดการรูปภาพสำเร็จ
+
+    $mediaNotice = $_SESSION['tournament_pr_media_notice']
+        ?? null;
+
+    if (
+        $isEdit
+        && $method === 'GET'
+        && is_array($mediaNotice)
+        && ($mediaNotice['tournament_id'] ?? null) === $tournamentId
+        && ($mediaNotice['post_id'] ?? null) === $postId
+        && ($mediaNotice['user_id'] ?? null) === $userId
+        && is_string($mediaNotice['message'] ?? null)
+    ) {
+
+        $data['media_notice'] = $mediaNotice['message'];
+
+        unset($_SESSION['tournament_pr_media_notice']);
+    }
+
+
+    // โหลด JavaScript เฉพาะหน้า News Editor
+
+    if ($isEdit) {
+
+        $dashboardPageScripts = [
+            'assets/js/tournament-news-editor.js',
+        ];
+    }
+
+
     // Header และ Sidebar เดิมไม่ render เมื่อ error ไม่ว่าง
     // จึงกำหนด error ของฟอร์มหลัง render Navigation
 
