@@ -11,14 +11,15 @@ use finfo;
 
 /**
  * หน้าที่: ตรวจสอบและจัดเก็บไฟล์รูปภาพ
+ *
  * การทำงาน:
  * - ตรวจสอบไฟล์ที่อัปโหลดผ่าน HTTP
  * - ตรวจสอบ MIME Type ขนาด และความละเอียด
  * - เข้ารหัสรูปภาพใหม่ด้วย GD
  * - สร้าง Storage Key แบบสุ่ม
+ * - รองรับ Logo, Cover, Banner และ News
  * - รองรับการลบไฟล์เมื่อ Transaction ล้มเหลว
  */
-
 final class MediaUploadService
 {
     public const BANNER_WIDTH = 1920;
@@ -37,6 +38,11 @@ final class MediaUploadService
         ],
 
         'banner' => [
+            'max_bytes' => 5 * 1024 * 1024,
+            'max_pixels' => 12000000,
+        ],
+
+        'news' => [
             'max_bytes' => 5 * 1024 * 1024,
             'max_pixels' => 12000000,
         ],
@@ -69,20 +75,70 @@ final class MediaUploadService
         string $kind,
         bool $acknowledged
     ): ?array {
+
         if (!in_array($kind, ['logo', 'cover'], true)) {
-            throw new DomainException('ประเภทการอัปโหลดไม่ถูกต้อง', 422);
+
+            throw new DomainException(
+                'ประเภทการอัปโหลดไม่ถูกต้อง',
+                422
+            );
         }
 
-        return $this->storeImage($file, $kind, $acknowledged);
+        return $this->storeImage(
+            $file,
+            $kind,
+            $acknowledged
+        );
     }
 
-    public function storeBannerImage(?array $file, bool $acknowledged): ?array
-    {
-        return $this->storeImage($file, 'banner', $acknowledged);
+
+    // ==========================================
+    // 1.1 จัดเก็บรูปแบนเนอร์
+    // ==========================================
+
+    public function storeBannerImage(
+        ?array $file,
+        bool $acknowledged
+    ): ?array {
+
+        return $this->storeImage(
+            $file,
+            'banner',
+            $acknowledged
+        );
     }
 
-    private function storeImage(?array $file, string $kind, bool $acknowledged): ?array
-    {
+
+    // ==========================================
+    // 1.2 จัดเก็บรูปภาพประกอบข่าว
+    // ==========================================
+
+    /**
+     * รองรับรูปภาพหลายอัตราส่วน
+     * ไม่บังคับขนาดมาตรฐาน 16:9
+     */
+    public function storeNewsImage(
+        ?array $file
+    ): ?array {
+
+        return $this->storeImage(
+            $file,
+            'news',
+            true
+        );
+    }
+
+
+    // ==========================================
+    // Shared Image Upload Processing
+    // ==========================================
+
+    private function storeImage(
+        ?array $file,
+        string $kind,
+        bool $acknowledged
+    ): ?array {
+
         if ($file === null) {
             return null;
         }
@@ -92,6 +148,7 @@ final class MediaUploadService
         $error = $file['error'] ?? null;
 
         // ปฏิเสธข้อมูลไฟล์ที่ผิดรูปแบบ
+
         if (!is_int($error)) {
 
             throw new DomainException(
@@ -101,6 +158,7 @@ final class MediaUploadService
         }
 
         // ไม่บังคับให้ผู้ใช้อัปโหลดรูปภาพ
+
         if ($error === UPLOAD_ERR_NO_FILE) {
             return null;
         }
@@ -212,6 +270,7 @@ final class MediaUploadService
         }
 
         // ตรวจสอบการยืนยันกรณีภาพไม่ตรงมาตรฐาน
+
         $this->assertImageConfirmation(
             $kind,
             $width,
@@ -248,6 +307,7 @@ final class MediaUploadService
         }
 
         // รองรับพื้นหลังโปร่งใส
+
         if ($mimeType !== 'image/jpeg') {
 
             if (!imageistruecolor($image)) {
@@ -263,14 +323,41 @@ final class MediaUploadService
         // 6. สร้างตำแหน่งจัดเก็บ
         // ======================================
 
-        $folder = $kind === 'banner' ? 'cms' : 'tournaments';
-        $directory = $kind === 'banner'
-            ? $this->bannerDirectory(true)
-            : rtrim($this->storageRoot, '/\\') . DIRECTORY_SEPARATOR . $folder;
+        // แยกพื้นที่จัดเก็บตามประเภทของรูปภาพ
 
-        if ($kind !== 'banner') {
+        $folder = match ($kind) {
+
+            'banner' => 'cms',
+
+            'news' => 'pr',
+
+            'logo', 'cover' => 'tournaments',
+
+            default => throw new RuntimeException(
+                'Invalid storage kind.'
+            ),
+        };
+
+        $directory = match ($kind) {
+
+            'banner' =>
+            $this->bannerDirectory(true),
+
+            'news' =>
+            $this->newsDirectory(true),
+
+            default =>
+            rtrim($this->storageRoot, '/\\')
+                . DIRECTORY_SEPARATOR
+                . $folder,
+        };
+
+        if (in_array($kind, ['logo', 'cover'], true)) {
+
             $this->ensureDirectory($directory);
         }
+
+        // สร้างชื่อไฟล์แบบสุ่ม
 
         $fileName = $kind
             . '-'
@@ -285,6 +372,7 @@ final class MediaUploadService
             . $fileName;
 
         // ใช้ xb เพื่อป้องกันการเขียนทับไฟล์เดิม
+
         $stream = @fopen($destination, 'xb');
 
         if ($stream === false) {
@@ -358,6 +446,7 @@ final class MediaUploadService
             }
 
             // ตรวจสอบไฟล์หลังการประมวลผล
+
             $storedInfo = @getimagesize(
                 $destination
             );
@@ -405,14 +494,34 @@ final class MediaUploadService
             }
 
             // ลบไฟล์ที่สร้างไม่สำเร็จ
+
             try {
+
                 if ($kind === 'banner') {
-                    $this->discardBannerImage($storageKey);
-                } elseif (is_file($destination) && !@unlink($destination)) {
-                    throw new RuntimeException('Unable to remove stored image.');
+
+                    $this->discardBannerImage(
+                        $storageKey
+                    );
+                } elseif ($kind === 'news') {
+
+                    $this->discardNewsImage(
+                        $storageKey
+                    );
+                } elseif (
+                    is_file($destination)
+                    && !@unlink($destination)
+                ) {
+
+                    throw new RuntimeException(
+                        'Unable to remove stored image.'
+                    );
                 }
             } catch (Throwable $cleanup) {
-                error_log('[Media Upload] Image cleanup failed: ' . $storageKey);
+
+                error_log(
+                    '[Media Upload] Image cleanup failed: '
+                        . $storageKey
+                );
             }
 
             throw $exception;
@@ -487,45 +596,279 @@ final class MediaUploadService
         }
     }
 
-    private function bannerDirectory(bool $create): string
-    {
-        $configured = rtrim($this->storageRoot, '/\\');
+
+    // ==========================================
+    // 10.1 ตรวจสอบ Banner Storage
+    // ==========================================
+
+    private function bannerDirectory(
+        bool $create
+    ): string {
+
+        $configured = rtrim(
+            $this->storageRoot,
+            '/\\'
+        );
+
         clearstatcache(true);
+
         $root = realpath($configured);
-        if ($root === false || is_link($configured) || !$this->samePath($root, $configured)) {
-            throw new RuntimeException('Invalid banner storage root.');
+
+        if (
+            $root === false
+            || is_link($configured)
+            || !$this->samePath($root, $configured)
+        ) {
+
+            throw new RuntimeException(
+                'Invalid banner storage root.'
+            );
         }
 
-        $directory = $root . DIRECTORY_SEPARATOR . 'cms';
+        $directory = $root
+            . DIRECTORY_SEPARATOR
+            . 'cms';
+
         if ($create) {
+
             $this->ensureDirectory($directory);
         }
 
         clearstatcache(true);
+
         $resolved = realpath($directory);
-        if ($resolved === false || is_link($directory) || !$this->samePath($resolved, $directory)) {
-            throw new RuntimeException('Invalid banner storage directory.');
+
+        if (
+            $resolved === false
+            || is_link($directory)
+            || !$this->samePath(
+                $resolved,
+                $directory
+            )
+        ) {
+
+            throw new RuntimeException(
+                'Invalid banner storage directory.'
+            );
         }
 
         return $directory;
     }
 
-    private function samePath(string $first, string $second): bool
-    {
-        $first = str_replace('\\', '/', $first);
-        $second = str_replace('\\', '/', $second);
-        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($first, $second) === 0 : $first === $second;
-    }
 
-    public function discardBannerImage(string $storageKey): void
-    {
-        if (preg_match('~\Acms/(banner-[a-f0-9]{32}\.(?:jpg|png|webp))\z~', $storageKey, $parts) !== 1) {
-            throw new DomainException('Invalid banner storage key.');
+    // ==========================================
+    // 10.2 ตรวจสอบ News Storage
+    // ==========================================
+
+    /**
+     * ตรวจเส้นทางจัดเก็บข่าวให้อยู่ภายใน
+     * Private Storage ที่กำหนด
+     */
+    private function newsDirectory(
+        bool $create
+    ): string {
+
+        $configured = rtrim(
+            $this->storageRoot,
+            '/\\'
+        );
+
+        clearstatcache(true);
+
+        $root = realpath($configured);
+
+        if (
+            $root === false
+            || !is_dir($root)
+            || is_link($configured)
+            || !$this->samePath(
+                $root,
+                $configured
+            )
+        ) {
+
+            throw new RuntimeException(
+                'Invalid news storage root.'
+            );
         }
 
-        $path = $this->bannerDirectory(false) . DIRECTORY_SEPARATOR . $parts[1];
-        if (is_link($path) || (is_file($path) && !@unlink($path))) {
-            throw new RuntimeException('Unable to remove banner image.');
+        $directory = $root
+            . DIRECTORY_SEPARATOR
+            . 'pr';
+
+        // ปฏิเสธ Symbolic Link
+
+        if (is_link($directory)) {
+
+            throw new RuntimeException(
+                'Invalid news storage link.'
+            );
+        }
+
+        if ($create) {
+
+            $this->ensureDirectory($directory);
+        }
+
+        clearstatcache(true);
+
+        $resolved = realpath($directory);
+
+        if (
+            $resolved === false
+            || !is_dir($resolved)
+            || is_link($directory)
+            || !$this->samePath(
+                $resolved,
+                $directory
+            )
+        ) {
+
+            throw new RuntimeException(
+                'Invalid news storage directory.'
+            );
+        }
+
+        return $directory;
+    }
+
+
+    // ==========================================
+    // 10.3 เปรียบเทียบ Storage Path
+    // ==========================================
+
+    private function samePath(
+        string $first,
+        string $second
+    ): bool {
+
+        $first = str_replace(
+            '\\',
+            '/',
+            $first
+        );
+
+        $second = str_replace(
+            '\\',
+            '/',
+            $second
+        );
+
+        return PHP_OS_FAMILY === 'Windows'
+
+            ? strcasecmp($first, $second) === 0
+
+            : $first === $second;
+    }
+
+
+    // ==========================================
+    // 10.4 ลบไฟล์ Banner ที่บันทึกไม่สำเร็จ
+    // ==========================================
+
+    public function discardBannerImage(
+        string $storageKey
+    ): void {
+
+        if (
+            preg_match(
+                '~\Acms/(banner-[a-f0-9]{32}\.(?:jpg|png|webp))\z~',
+                $storageKey,
+                $parts
+            ) !== 1
+        ) {
+
+            throw new DomainException(
+                'Invalid banner storage key.'
+            );
+        }
+
+        $path = $this->bannerDirectory(false)
+            . DIRECTORY_SEPARATOR
+            . $parts[1];
+
+        if (
+            is_link($path)
+            || (
+                is_file($path)
+                && !@unlink($path)
+            )
+        ) {
+
+            throw new RuntimeException(
+                'Unable to remove banner image.'
+            );
+        }
+    }
+
+
+    // ==========================================
+    // 10.5 ลบไฟล์ News ที่บันทึกไม่สำเร็จ
+    // ==========================================
+
+    /**
+     * ลบไฟล์ข่าวใหม่เมื่อการบันทึกล้มเหลว
+     *
+     * ใช้ Storage Key ที่ Service สร้างเองเท่านั้น
+     * ห้ามรับ Storage Key จาก Request โดยตรง
+     */
+    public function discardNewsImage(
+        string $storageKey
+    ): void {
+
+        if (
+            preg_match(
+                '~\Apr/(news-[a-f0-9]{32}\.(?:jpg|png|webp))\z~',
+                $storageKey,
+                $parts
+            ) !== 1
+        ) {
+
+            throw new DomainException(
+                'Invalid news storage key.'
+            );
+        }
+
+        $path = $this->newsDirectory(false)
+            . DIRECTORY_SEPARATOR
+            . $parts[1];
+
+        clearstatcache(true, $path);
+
+        if (is_link($path)) {
+
+            throw new RuntimeException(
+                'Invalid news image link.'
+            );
+        }
+
+        // หากไฟล์ถูกลบไปแล้ว ถือว่า Cleanup สำเร็จ
+
+        if (!file_exists($path)) {
+            return;
+        }
+
+        $resolved = realpath($path);
+
+        if (
+            $resolved === false
+            || !$this->samePath(
+                $resolved,
+                $path
+            )
+            || !is_file($resolved)
+        ) {
+
+            throw new RuntimeException(
+                'Invalid news image path.'
+            );
+        }
+
+        if (!@unlink($path)) {
+
+            throw new RuntimeException(
+                'Unable to remove news image.'
+            );
         }
     }
 
@@ -543,6 +886,7 @@ final class MediaUploadService
             !is_string($value)
             || preg_match('//u', $value) !== 1
         ) {
+
             return $fallback;
         }
 
@@ -573,7 +917,7 @@ final class MediaUploadService
 
 
     // ==========================================
-    // 12. ลบไฟล์เมื่อบันทึกฐานข้อมูลไม่สำเร็จ
+    // 12. ลบไฟล์ Logo / Cover
     // ==========================================
 
     /**
@@ -619,7 +963,7 @@ final class MediaUploadService
 
 
     // ==========================================
-    // Image Standard Confirmation
+    // 13. Image Standard Confirmation
     // ==========================================
 
     private function assertImageConfirmation(
@@ -628,6 +972,14 @@ final class MediaUploadService
         int $height,
         bool $acknowledged
     ): void {
+
+        // ภาพข่าวรองรับหลายอัตราส่วน
+        // แต่ยังตรวจขนาดและ MIME ตามเดิม
+
+        if ($kind === 'news') {
+            return;
+        }
+
         $standard = match ($kind) {
 
             'banner' => [
@@ -654,6 +1006,7 @@ final class MediaUploadService
         };
 
         // ภาพตรงตามมาตรฐานไม่ต้องยืนยัน
+
         $matchesStandard =
             $width === $standard['width']
             && $height === $standard['height'];
@@ -663,9 +1016,10 @@ final class MediaUploadService
         }
 
         // ภาพต่างจากมาตรฐานต้องได้รับการยืนยัน
+
         if (!$acknowledged) {
 
-            throw new \DomainException(
+            throw new DomainException(
                 'กรุณายืนยันการใช้'
                     . $standard['label']
                     . 'ที่มีขนาดไม่ตรงตามที่แนะนำ',

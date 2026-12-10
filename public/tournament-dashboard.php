@@ -16,6 +16,8 @@ use App\Repositories\PermissionRepository;
 use App\Services\AuthService;
 use App\Services\NavigationService;
 use App\Services\TournamentService;
+use App\Controllers\TournamentPrController;
+use App\Services\TournamentPrService;
 
 header('Cache-Control: no-store');
 header('Content-Type: text/html; charset=UTF-8');
@@ -85,6 +87,12 @@ try {
 
     // ใช้ Guest Layout เมื่อไม่สามารถเข้าถึงโครงการ
     $layout = 'guest.php';
+
+    // View เริ่มต้นสำหรับทุก Role
+    $overviewView = 'dashboard.php';
+
+    // ข้อมูลประชาสัมพันธ์จะถูกโหลดเมื่อมีสิทธิ์เท่านั้น
+    $data['pr_overview'] = null;
 
 
     // ==========================================
@@ -194,6 +202,159 @@ try {
 
 
             // ==================================
+            // 5.1 Public Relation Overview
+            // ==================================
+
+            if ($roleCode === 'PUBLIC_RELATION') {
+
+                // แยก View เฉพาะฝ่ายประชาสัมพันธ์
+
+                $overviewView = 'pr-overview.php';
+
+                $data['title'] = 'ภาพรวมงานประชาสัมพันธ์';
+
+                $prUserId = (string) $user['user_id'];
+
+                $prTournamentId = (string)
+                $data['tournament']['tournament_id'];
+
+
+                // ตรวจ Permission ล่าสุดก่อนโหลดข้อมูลข่าว
+
+                $canManagePr =
+                    $permissionRepository->hasTournamentPermission(
+
+                        $prUserId,
+
+                        $prTournamentId,
+
+                        TournamentPrService::PERMISSION
+                    );
+
+
+                if ($canManagePr) {
+
+                    $prService = require BASE_PATH
+                        . '/app/bootstrap-tournament-pr.php';
+
+                    if (!$prService instanceof TournamentPrService) {
+
+                        throw new RuntimeException(
+                            'Invalid Tournament PR Service.'
+                        );
+                    }
+
+                    $prController = new TournamentPrController(
+                        $prService
+                    );
+
+                    $prOverview = $prController->handleOverview(
+                        $prTournamentId
+                    );
+
+
+                    // จัดการ Authentication
+
+                    if ($prOverview['http_status'] === 401) {
+
+                        header(
+                            'Location: login.php',
+                            true,
+                            302
+                        );
+
+                        exit;
+                    }
+
+
+                    // ห้าม Render ข้อมูลเมื่อเกิดข้อผิดพลาด
+
+                    if ($prOverview['http_status'] !== 200) {
+
+                        $prStatus = $prOverview['http_status'];
+
+                        if (!in_array(
+                            $prStatus,
+                            [403, 404, 500],
+                            true
+                        )) {
+                            $prStatus = 500;
+                        }
+
+                        http_response_code($prStatus);
+
+                        exit('ไม่สามารถเปิดภาพรวมงานประชาสัมพันธ์ได้');
+                    }
+
+
+                    // ตรวจ Context ให้ตรงกับโครงการปัจจุบัน
+
+                    $prTournament =
+                        $prOverview['tournament'];
+
+                    if (
+                        !is_array($prTournament)
+
+                        || (string) $prTournament['tournament_id']
+                        !== $prTournamentId
+
+                        || (string) $prTournament['staff_id']
+                        !== (string) $data['tournament']['staff_id']
+
+                        || $prTournament['status']
+                        !== $data['tournament']['status']
+
+                        || $prOverview['role_code']
+                        !== $roleCode
+
+                        || !$permissionRepository->hasTournamentPermission(
+                            $prUserId,
+                            $prTournamentId,
+                            TournamentPrService::PERMISSION
+                        )
+                    ) {
+
+                        http_response_code(403);
+
+                        exit('สิทธิ์หรือสถานะโครงการเปลี่ยนแปลง '
+                            . 'กรุณาโหลดหน้าใหม่');
+                    }
+
+
+                    // ส่งเฉพาะข้อมูลข่าวที่ View ต้องใช้งาน
+
+                    $data['pr_overview'] = [
+
+                        'summary' =>
+                        $prOverview['summary'],
+
+                        'recent_posts' =>
+                        $prOverview['recent_posts'],
+
+                    ];
+                } else {
+
+                    // ยังคงเข้าภาพรวมโครงการได้ในฐานะสมาชิก
+                    // แต่ไม่สามารถอ่านสถิติหรือรายการข่าวได้
+
+                    $data['dashboard_menus'] = array_values(
+                        array_filter(
+
+                            $data['dashboard_menus'],
+
+                            static fn(array $menu): bool =>
+                            !in_array(
+                                $menu['key'],
+                                ['news', 'announcements', 'media'],
+                                true
+                            )
+                        )
+                    );
+                }
+            }
+
+
+            // ==================================
             // 6. Render Dashboard Components
             // ==================================
 
@@ -240,7 +401,7 @@ try {
     ob_start();
 
     require BASE_PATH
-        . '/app/Views/tournaments/dashboard.php';
+        . '/app/Views/tournaments/' . $overviewView;
 
     $content = (string) ob_get_clean();
 

@@ -151,15 +151,8 @@ return [
 
         [
             'key' => 'news',
-            'label' => 'ข่าวประชาสัมพันธ์',
+            'label' => 'จัดการข่าวสาร',
             'icon' => 'fa-solid fa-newspaper',
-            'permission' => 'tournament.pr.manage',
-        ],
-
-        [
-            'key' => 'announcements',
-            'label' => 'ประกาศ',
-            'icon' => 'fa-solid fa-bullhorn',
             'permission' => 'tournament.pr.manage',
         ],
 

@@ -56,6 +56,9 @@ $readyPaths = [
     'competitions' => 'tournament-competitions.php',
     'results-review' => 'tournament-result-reviews.php',
     'assigned-matches' => 'tournament-competitions.php',
+
+    // Public Relation
+    'news' => 'tournament-news.php',
 ];
 
 
