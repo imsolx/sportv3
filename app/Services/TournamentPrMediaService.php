@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Repositories\TournamentPrRepository;
 use App\Repositories\TournamentPrMediaRepository;
+use App\Repositories\TournamentPrWriteRepository;
 use PDO;
 use DomainException;
 use RuntimeException;
@@ -176,20 +177,24 @@ final class TournamentPrMediaService
                 // Repository ตรวจ Permission,
                 // จำนวนภาพ และ Version ซ้ำภายใน Transaction
 
-                $assetId = $this->media->attachImage(
-
+                return $this->recordMutation(
                     $tournamentId,
-
                     $current['user_id'],
-
                     $postId,
-
                     $version,
+                    'tournament.pr.media.attach',
 
-                    $asset
+                    fn(): array => [
+                        'asset_id' => $this->media->attachImage(
+                            $tournamentId,
+                            $current['user_id'],
+                            $postId,
+                            $version,
+                            $asset
+                        ),
+                        'changed' => true,
+                    ]
                 );
-
-                return ['asset_id' => $assetId];
             },
 
             $storageKey
@@ -232,15 +237,23 @@ final class TournamentPrMediaService
 
         return $this->transaction(
 
-            fn(): array => [
-                'changed' => $this->media->reorderImages(
-                    $tournamentId,
-                    $context['user_id'],
-                    $postId,
-                    $version,
-                    $orderedIds
-                ),
-            ]
+            fn(): array => $this->recordMutation(
+                $tournamentId,
+                $context['user_id'],
+                $postId,
+                $version,
+                'tournament.pr.media.reorder',
+
+                fn(): array => [
+                    'changed' => $this->media->reorderImages(
+                        $tournamentId,
+                        $context['user_id'],
+                        $postId,
+                        $version,
+                        $orderedIds
+                    ),
+                ]
+            )
         );
     }
 
@@ -283,15 +296,23 @@ final class TournamentPrMediaService
 
         return $this->transaction(
 
-            fn(): array => [
-                'changed' => $this->media->removeImage(
-                    $tournamentId,
-                    $context['user_id'],
-                    $postId,
-                    $assetId,
-                    $version
-                ),
-            ]
+            fn(): array => $this->recordMutation(
+                $tournamentId,
+                $context['user_id'],
+                $postId,
+                $version,
+                'tournament.pr.media.remove',
+
+                fn(): array => [
+                    'changed' => $this->media->removeImage(
+                        $tournamentId,
+                        $context['user_id'],
+                        $postId,
+                        $assetId,
+                        $version
+                    ),
+                ]
+            )
         );
     }
 
@@ -503,6 +524,198 @@ final class TournamentPrMediaService
                 409
             );
         }
+    }
+
+    // ==========================================
+    // 6.1 Media Mutation & Audit Log
+    // ==========================================
+
+    private function recordMutation(
+        string $tournamentId,
+        string $userId,
+        string $postId,
+        string $version,
+        string $action,
+        callable $operation
+    ): array {
+
+        if (!$this->pdo->inTransaction()) {
+            throw new RuntimeException(
+                'PR media mutation requires an active transaction.'
+            );
+        }
+
+        // ใช้ Draft Lock จาก Write Repository เดิม
+
+        $drafts = new TournamentPrWriteRepository(
+            $this->pdo
+        );
+
+        $drafts->lockDraftForUpdate(
+            $tournamentId,
+            $postId,
+            $userId,
+            $version
+        );
+
+        // อ่านข้อมูลก่อนแก้ไข
+
+        $before = $this->mediaSnapshot(
+            $tournamentId,
+            $postId
+        );
+
+        $result = $operation();
+
+        // ไม่สร้าง Audit Log หากข้อมูลไม่เปลี่ยน
+
+        if ($result['changed'] === false) {
+            $result['updated_at'] = $version;
+            return $result;
+        }
+
+        // อ่าน Version ใหม่
+
+        $statement = $this->pdo->prepare(
+
+            "SELECT updated_at
+             FROM pr_posts
+             WHERE tournament_id = :tournament_id
+               AND post_id = :post_id
+             FOR UPDATE"
+        );
+
+        $statement->execute([
+            'tournament_id' => $tournamentId,
+            'post_id' => $postId,
+        ]);
+
+        $updatedAt = $statement->fetchColumn();
+
+        if (
+            !is_string($updatedAt)
+            || strcmp($updatedAt, $version) <= 0
+        ) {
+
+            throw new RuntimeException(
+                'PR media version was not advanced.'
+            );
+        }
+
+        // อ่านข้อมูลหลังแก้ไข
+
+        $after = $this->mediaSnapshot(
+            $tournamentId,
+            $postId
+        );
+
+        // บันทึก Audit Log ใน Transaction เดียวกัน
+
+        $statement = $this->pdo->prepare(
+
+            "INSERT INTO audit_logs (
+                actor_user_id,
+                tournament_id,
+                action_code,
+                entity_table,
+                entity_key,
+                before_json,
+                after_json
+            ) VALUES (
+                :actor_user_id,
+                :tournament_id,
+                :action_code,
+                'pr_posts',
+                :entity_key,
+                :before_json,
+                :after_json
+            )"
+        );
+
+        $statement->execute([
+
+            'actor_user_id' => $userId,
+
+            'tournament_id' => $tournamentId,
+
+            'action_code' => $action,
+
+            'entity_key' => $postId,
+
+            'before_json' => json_encode(
+                [
+                    'updated_at' => $version,
+                    'media' => $before,
+                ],
+                JSON_UNESCAPED_UNICODE
+                    | JSON_THROW_ON_ERROR
+            ),
+
+            'after_json' => json_encode(
+                [
+                    'updated_at' => $updatedAt,
+                    'media' => $after,
+                ],
+                JSON_UNESCAPED_UNICODE
+                    | JSON_THROW_ON_ERROR
+            ),
+
+        ]);
+
+        if ($statement->rowCount() !== 1) {
+
+            throw new RuntimeException(
+                'Unable to write PR media audit log.'
+            );
+        }
+
+        $result['updated_at'] = $updatedAt;
+
+        return $result;
+    }
+
+
+    // ==========================================
+    // 6.2 Media Snapshot
+    // ==========================================
+
+    private function mediaSnapshot(
+        string $tournamentId,
+        string $postId
+    ): array {
+
+        $statement = $this->pdo->prepare(
+
+            "SELECT
+                pm.asset_id,
+                pm.sort_order,
+                pm.caption,
+                a.original_name,
+                a.alt_text,
+                a.mime_type,
+                a.byte_size
+
+             FROM pr_post_media AS pm
+
+             JOIN media_assets AS a
+                ON a.asset_id = pm.asset_id
+
+             WHERE pm.tournament_id = :tournament_id
+               AND pm.post_id = :post_id
+
+             ORDER BY pm.sort_order, pm.asset_id
+
+             FOR UPDATE"
+        );
+
+        $statement->execute([
+            'tournament_id' => $tournamentId,
+            'post_id' => $postId,
+        ]);
+
+        return $statement->fetchAll(
+            PDO::FETCH_ASSOC
+        );
     }
 
 
